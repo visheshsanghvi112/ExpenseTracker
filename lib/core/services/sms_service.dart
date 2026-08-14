@@ -66,10 +66,13 @@ class SmsService {
   Future<List<TransactionModel>> readAndParseAll({
     required List<CategoryModel> categories,
     Set<String> ignoredSenders = const {},
+    DateTime? sinceDate,
     int? sinceTimestamp,
     void Function(int processed, int total)? onProgress,
   }) async {
-    final rawSmsList = await _fetchNativeInboxSms(sinceTimestamp: sinceTimestamp);
+    // Resolve sinceTimestamp from sinceDate if provided
+    final effectiveSince = sinceDate?.millisecondsSinceEpoch ?? sinceTimestamp;
+    final rawSmsList = await _fetchNativeInboxSms(sinceTimestamp: effectiveSince);
     final total = rawSmsList.length;
     if (total == 0) {
       onProgress?.call(0, 0);

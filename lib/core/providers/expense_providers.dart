@@ -32,6 +32,26 @@ final monthlyBudgetProvider = StateProvider<double>((ref) => 30000.0);
 // Total Scanned SMS Count Provider (Indicator for User)
 final scannedSmsCountProvider = StateProvider<int>((ref) => 0);
 
+// ─── New Feature Providers ───────────────────────────────────────────────────
+
+/// Tracking Start Date: only SMS messages from this date onwards are imported.
+/// Defaults to the 1st day of the current month.
+final trackingStartDateProvider = StateProvider<DateTime>((ref) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, 1);
+});
+
+/// Pure Manual Mode: when true, all SMS sync banners, progress bars, and
+/// permission prompts are hidden. The app acts as a 100% manual ledger.
+final isPureManualModeProvider = StateProvider<bool>((ref) => false);
+
+/// Selected account filter for Transactions Screen (null = All accounts).
+final selectedAccountFilterProvider = StateProvider<String?>((ref) => null);
+
+/// Instrument type map: account last4 -> 'card' | 'bank' | 'wallet'
+/// This is populated during SMS sync by heuristics on the sender and SMS body.
+final accountInstrumentTypeProvider = StateProvider<Map<String, String>>((ref) => {});
+
 class SmsPermissionNotifier extends StateNotifier<PermissionStatus> {
   final SmsService _smsService;
 
@@ -180,13 +200,19 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
   }
 
   Future<int> syncSms() async {
+    // In pure manual mode, skip SMS sync entirely
+    if (_ref.read(isPureManualModeProvider)) return 0;
+
     _ref.read(syncStatusProvider.notifier).state = const SyncState(isSyncing: true, message: "Scanning SMS inbox...");
     try {
       final categories = _ref.read(categoriesProvider);
       final ignored = _ref.read(ignoredSendersListProvider);
+      final trackingStartDate = _ref.read(trackingStartDateProvider);
+
       final parsedTxs = await _smsService.readAndParseAll(
         categories: categories.isEmpty ? defaultCategories : categories,
         ignoredSenders: ignored,
+        sinceDate: trackingStartDate,
         onProgress: (processed, total) {
           _ref.read(scannedSmsCountProvider.notifier).state = total;
           _ref.read(syncStatusProvider.notifier).state = SyncState(
@@ -197,6 +223,9 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
           );
         },
       );
+
+      // Detect instrument types from SMS patterns
+      _detectInstrumentTypes(parsedTxs);
 
       final addedCount = await _dao.insertAll(parsedTxs);
       await loadTransactions();
@@ -216,6 +245,24 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
       );
       return 0;
     }
+  }
+
+  /// Heuristically mark accounts as 'card', 'bank', or 'wallet'.
+  void _detectInstrumentTypes(List<TransactionModel> txs) {
+    final existing = Map<String, String>.from(_ref.read(accountInstrumentTypeProvider));
+    for (final tx in txs) {
+      final acc = tx.accountLast4;
+      if (acc == null || existing.containsKey(acc)) continue;
+      final rawSms = (tx.rawSms ?? '').toLowerCase();
+      if (rawSms.contains('credit card') || rawSms.contains('cc stmt') || rawSms.contains('card ending') || rawSms.contains('card xx')) {
+        existing[acc] = 'card';
+      } else if (rawSms.contains('wallet') || rawSms.contains('paytm bank') || rawSms.contains('phonepe wallet')) {
+        existing[acc] = 'wallet';
+      } else {
+        existing[acc] = 'bank';
+      }
+    }
+    _ref.read(accountInstrumentTypeProvider.notifier).state = existing;
   }
 
   Future<void> addManualTransaction({
@@ -250,6 +297,22 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
     await loadTransactions();
   }
 
+  /// Dismiss a single transaction from the review queue without changing its category.
+  Future<void> dismissReview(TransactionModel tx) async {
+    final updated = tx.copyWith(needsReview: false);
+    await _dao.update(updated);
+    await loadTransactions();
+  }
+
+  /// Dismiss ALL transactions in the needs-review queue at once.
+  Future<void> dismissAllReviews() async {
+    final pending = state.where((t) => t.needsReview).toList();
+    for (final tx in pending) {
+      await _dao.update(tx.copyWith(needsReview: false));
+    }
+    await loadTransactions();
+  }
+
   Future<void> deleteTransaction(int id) async {
     await _dao.delete(id);
     await loadTransactions();
@@ -265,8 +328,16 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
 final filteredTransactionsProvider = Provider<List<TransactionModel>>((ref) {
   final txs = ref.watch(transactionsProvider);
   final filter = ref.watch(transactionFilterProvider);
+  final selectedAccount = ref.watch(selectedAccountFilterProvider);
+  final trackingStart = ref.watch(trackingStartDateProvider);
 
   return txs.where((tx) {
+    // Tracking start date gate: ignore transactions before the chosen start date
+    if (tx.date.isBefore(trackingStart)) return false;
+
+    // Account filter
+    if (selectedAccount != null && tx.accountLast4 != selectedAccount) return false;
+
     if (filter.type != null && tx.type != filter.type) return false;
     if (filter.categoryId != null && tx.categoryId != filter.categoryId) return false;
     if (filter.fromDate != null && tx.date.isBefore(filter.fromDate!)) return false;
@@ -333,20 +404,25 @@ final monthlySummaryProvider = Provider<ExpenseSummary>((ref) {
   );
 });
 
-// Account Balances Liquidity Provider
+// Account Balances Liquidity Provider with Instrument Type
 class AccountBalanceSnapshot {
   final Map<String, double> accountBalances; // '4321': 48200.0
+  final Map<String, String> instrumentTypes; // '4321': 'card' | 'bank' | 'wallet'
   final double totalLiquidity;
+  final double totalBankLiquidity; // Only bank accounts (excludes credit card limits)
 
   const AccountBalanceSnapshot({
     required this.accountBalances,
+    this.instrumentTypes = const {},
     required this.totalLiquidity,
+    this.totalBankLiquidity = 0.0,
   });
 }
 
 final accountBalancesProvider = Provider<AccountBalanceSnapshot>((ref) {
   final txs = ref.watch(transactionsProvider);
   final smsService = ref.watch(smsServiceProvider);
+  final instrumentTypes = ref.watch(accountInstrumentTypeProvider);
 
   final Map<String, double> balances = {...smsService.lastExtractedBalances};
   final Map<String, DateTime> balanceDates = {};
@@ -363,13 +439,18 @@ final accountBalancesProvider = Provider<AccountBalanceSnapshot>((ref) {
   }
 
   double total = 0.0;
-  for (final b in balances.values) {
-    total += b;
+  double bankTotal = 0.0;
+  for (final entry in balances.entries) {
+    total += entry.value;
+    final itype = instrumentTypes[entry.key] ?? 'bank';
+    if (itype != 'card') bankTotal += entry.value;
   }
 
   return AccountBalanceSnapshot(
     accountBalances: balances,
+    instrumentTypes: instrumentTypes,
     totalLiquidity: total,
+    totalBankLiquidity: bankTotal,
   );
 });
 

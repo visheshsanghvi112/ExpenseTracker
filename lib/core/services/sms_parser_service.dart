@@ -59,7 +59,21 @@ class SmsParserService {
 
   // Available balance patterns: AvlBal:Rs132340.81 | Avlbl Amt:Rs.187829.81 | Available balance is 1000 | Total Bal:Rs.187829.81
   static final _avlBalRe = RegExp(
-    r'(?:AvlBal|Avlbl Amt|Available balance|Total Bal|Avl Bal|Available Balance|Bal|Available Balance Rs\.?|Net Bal|Closing Bal)[:\s]*(?:is\s*)?(?:Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
+    r'(?:AvlBal|Avlbl Amt|Available balance|Total Bal|Avl Bal|Available Balance|Bal|Available Balance Rs\.?|Net Bal|Closing Bal|Avl\.?Bal|Avl bal|lien amount)[:\s]*(?:is\s*)?(?:Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
+    caseSensitive: false,
+  );
+
+  // Declined / failed / reversal SMS filter – these are NOT real transactions
+  static final _declinedRe = RegExp(
+    r'\b(?:insufficient funds|insufficient balance|insufficient avl|transaction declined|payment declined|'
+    r'transaction failed|payment failed|transaction unsuccessful|could not be processed|failed due to|'
+    r'declined due to|your request could not|declined at|txn failed|reversal initiated|amount will be reversed)\b',
+    caseSensitive: false,
+  );
+
+  // Merchant invalid words (digits-only, currency words, bank jargon)
+  static final _invalidMerchantRe = RegExp(
+    r'^(?:[\d,\.]+|Rs\.?|INR|₹|UPI|VPA|POS|ECOM|DEBIT|CREDIT|ATM|CARD|NULL|NA|N\/A|NIL|IMPS|NEFT|RTGS|REF|TXN|DR|CR|ACH|SI)$',
     caseSensitive: false,
   );
 
@@ -107,10 +121,18 @@ class SmsParserService {
     caseSensitive: false,
   );
 
-  // Account / Card last 4 digits (handles BOB A/C XXXXXX7059, A/c ...7059, Card XXXXXX4359)
+  // Account / Card last 4 digits - expanded for Credit Cards, multiple banks, wallet accounts
+  // Handles: A/C XXXXXX7059 | A/c ...7059 | Card XX8663 | card ending 8663 | Card ••8663
+  //          account no. 5532 | Account ending 5532 | A/C no. 7105 | ••8180 | ****2147 | XXXX4618
   static final _accountRe = RegExp(
-    r'(?:A\/C|A\/c|Ac|acct|account|card|debit card|credit card)[:\s*x.]*([Xx*.]{0,8}(\d{4}))',
+    r'(?:A\/C|A\/c|Ac|acct|account(?:\s+no\.?)?(?:\s+ending)?|(?:debit|credit)\s+card|card(?:\s+ending|\s+no\.?)?)[:\s]*(?:[Xx•\*\.\-]{0,10})(\d{4})'
+    r'|(?:(?:••|\*{2,4}|XX+))(\d{4})',
     caseSensitive: false,
+  );
+
+  // Alternate simple 4-digit account extractor as fallback
+  static final _accountFallbackRe = RegExp(
+    r'[Xx•\*]{2,}\s*(\d{4})(?!\d)',
   );
 
   // Date patterns inside SMS body
@@ -258,17 +280,20 @@ class SmsParserService {
     // 1. Check if sender is personal phone number
     if (sender != null && _phoneSenderRe.hasMatch(sender.trim())) return false;
 
-    // 2. Reject spam bait ONLY IF it's not an official bank sender
+    // 2. Reject failed / declined / reversed transactions immediately
+    if (_declinedRe.hasMatch(body)) return false;
+
+    // 3. Reject spam bait ONLY IF it's not an official bank sender
     final isOfficialSender = sender != null && _financialSenderRe.hasMatch(sender.trim());
     if (!isOfficialSender && _spamBaitRe.hasMatch(body)) return false;
 
-    // 3. Official sender path
+    // 4. Official sender path
     if (isOfficialSender) {
       return _hasAmountRe.hasMatch(body) &&
           (_debitRe.hasMatch(body) || _creditRe.hasMatch(body) || body.contains('credited') || body.contains('debited'));
     }
 
-    // 4. Fallback for unrecognised senders: MUST have amount AND debit/credit keyword AND bank account/ref verification
+    // 5. Fallback for unrecognised senders: MUST have amount AND debit/credit keyword AND bank account/ref verification
     return _hasAmountRe.hasMatch(body) &&
         (_debitRe.hasMatch(body) || _creditRe.hasMatch(body)) &&
         _txRefOrAccountRe.hasMatch(body);
@@ -300,6 +325,11 @@ class SmsParserService {
   }
 
   String? extractMerchant(String body) {
+    // 0. Transit / Metro shortcut (high confidence)
+    if (body.contains('Mumbai Metro') || body.contains('Metro-3') || body.contains('NCMC')) {
+      return 'Mumbai Metro Card';
+    }
+
     // 1. Try BOB "Cr. to VPA" pattern (e.g. Cr. to blinkit1.paytm@hdfcbank, Cr. to airbnbpaymentsi...)
     final crToMatch = _merchantCrToVpaRe.firstMatch(body);
     if (crToMatch != null) {
@@ -310,8 +340,8 @@ class SmsParserService {
     // 2. Try "by MERCHANT" pattern (e.g. by SECURITIES AND)
     final byMatch = _merchantThruByRe.firstMatch(body);
     if (byMatch != null) {
-      final m = byMatch.group(1)?.trim();
-      if (m != null && m.length > 1) return _cleanMerchant(m);
+      final m = _sanitizeMerchant(byMatch.group(1)?.trim());
+      if (m != null) return m;
     }
 
     // 3. Try ATM Withdrawal pattern
@@ -322,49 +352,81 @@ class SmsParserService {
       return 'ATM Withdrawal';
     }
 
-    // 4. Try Metro Card / Transit
-    if (body.contains('Mumbai Metro') || body.contains('Metro-3')) {
-      return 'Mumbai Metro Card';
-    }
-
-    // 5. Try "at MERCHANT"
+    // 4. Try "at MERCHANT"
     final atMatch = _merchantAtRe.firstMatch(body);
     if (atMatch != null) {
-      final m = atMatch.group(1)?.trim();
-      if (m != null && m.length > 1) return _cleanMerchant(m);
+      final m = _sanitizeMerchant(atMatch.group(1)?.trim());
+      if (m != null) return m;
     }
 
-    // 6. Try VPA (UPI ID)
+    // 5. Try VPA (UPI ID)
     final vpaMatch = _merchantVpaRe.firstMatch(body);
     if (vpaMatch != null) {
       final m = vpaMatch.group(1)?.trim();
       if (m != null && m.length > 1) return _cleanVpaMerchant(m);
     }
 
-    // 7. Try "to PERSON/STORE" or "paid to PERSON"
+    // 6. Try "to PERSON/STORE" or "paid to PERSON"
     final toMatch = _merchantToRe.firstMatch(body);
     if (toMatch != null) {
-      final m = toMatch.group(1)?.trim();
-      if (m != null && m.length > 1) return _cleanMerchant(m);
+      final m = _sanitizeMerchant(toMatch.group(1)?.trim());
+      if (m != null) return m;
     }
 
-    // 8. Try "from PERSON/COMPANY"
+    // 7. Try "from PERSON/COMPANY"
     final fromMatch = _merchantFromRe.firstMatch(body);
     if (fromMatch != null) {
-      final m = fromMatch.group(1)?.trim();
-      if (m != null && m.length > 1) return _cleanMerchant(m);
+      final m = _sanitizeMerchant(fromMatch.group(1)?.trim());
+      if (m != null) return m;
     }
 
     return null;
   }
 
-  String? extractAccount(String body) {
-    final match = _accountRe.firstMatch(body);
-    if (match == null) return null;
-    return match.group(2);
+  /// Returns null if the string is a pure number, a currency word, or a bank jargon word
+  /// that should NOT be used as a merchant name.
+  String? _sanitizeMerchant(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final trimmed = raw.trim();
+    // Reject pure-digit merchants (e.g. "500", "67", "4500.00")
+    if (RegExp(r'^[\d,\.]+$').hasMatch(trimmed)) return null;
+    // Reject single character
+    if (trimmed.length < 2) return null;
+    // Reject currency / jargon words
+    if (_invalidMerchantRe.hasMatch(trimmed)) return null;
+    final cleaned = _cleanMerchant(trimmed);
+    if (cleaned.isEmpty) return null;
+    // Final check: cleaned result is still a digit-only string
+    if (RegExp(r'^[\d,\.]+$').hasMatch(cleaned)) return null;
+    return cleaned;
   }
 
+  String? extractAccount(String body) {
+    final match = _accountRe.firstMatch(body);
+    if (match != null) {
+      // Group 1 = standard pattern (A/C XXXXXX1234), Group 2 = alternate (••1234)
+      return match.group(1) ?? match.group(2);
+    }
+    // Fallback: ••XXXX or ****XXXX patterns
+    final fb = _accountFallbackRe.firstMatch(body);
+    return fb?.group(1);
+  }
+
+  // Time pattern inside SMS body: HH:MM:SS or HH:MM (24h)
+  static final _timeRe = RegExp(r'\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b');
+
   DateTime? extractDate(String body) {
+    int? hour, minute, second;
+    final timeMatch = _timeRe.firstMatch(body);
+    if (timeMatch != null) {
+      hour = int.tryParse(timeMatch.group(1)!);
+      minute = int.tryParse(timeMatch.group(2)!);
+      second = int.tryParse(timeMatch.group(3) ?? '0');
+      // Sanity-check: valid hour and minute
+      if (hour != null && (hour > 23 || hour < 0)) hour = null;
+      if (minute != null && (minute > 59 || minute < 0)) minute = null;
+    }
+
     final mMatch = _dateMonthRe.firstMatch(body);
     if (mMatch != null) {
       final day = int.tryParse(mMatch.group(1)!);
@@ -372,7 +434,7 @@ class SmsParserService {
       final yearRaw = int.tryParse(mMatch.group(3)!) ?? DateTime.now().year;
       final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
       if (day != null && month != null) {
-        return DateTime(year, month, day);
+        return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
       }
     }
 
@@ -383,7 +445,7 @@ class SmsParserService {
       final yearRaw = int.tryParse(dMatch.group(3)!) ?? DateTime.now().year;
       final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
       if (day != null && month != null && month <= 12 && day <= 31) {
-        return DateTime(year, month, day);
+        return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
       }
     }
 
@@ -512,26 +574,70 @@ class SmsParserService {
 
   String _cleanVpaMerchant(String vpa) {
     final lower = vpa.toLowerCase();
+    // Quick commerce
     if (lower.contains('blinkit')) return 'Blinkit';
-    if (lower.contains('airbnb')) return 'Airbnb Homestays';
-    if (lower.contains('innovativeretail')) return 'BigBasket / Innovative Retail';
-    if (lower.contains('ncmc')) return 'Mumbai Metro NCMC';
     if (lower.contains('swiggy')) return 'Swiggy';
     if (lower.contains('zomato')) return 'Zomato';
     if (lower.contains('zepto')) return 'Zepto';
-    if (lower.contains('amazon') || lower.contains('amzn')) return 'Amazon';
-    if (lower.contains('flipkart')) return 'Flipkart';
+    if (lower.contains('bigbasket') || lower.contains('innovativeretail')) return 'BigBasket';
+    if (lower.contains('dunzo')) return 'Dunzo';
+    if (lower.contains('instamart')) return 'Swiggy Instamart';
+    // Stays / Travel
+    if (lower.contains('airbnb')) return 'Airbnb Homestays';
+    if (lower.contains('oyo') || lower.contains('oyorooms')) return 'OYO Rooms';
+    if (lower.contains('makemytrip') || lower.contains('mmt')) return 'MakeMyTrip';
+    if (lower.contains('goibibo')) return 'Goibibo';
+    if (lower.contains('irctc')) return 'IRCTC Railways';
+    // Cabs
     if (lower.contains('uber')) return 'Uber India';
-    if (lower.contains('ola')) return 'Ola Cabs';
+    if (lower.contains('ola') && !lower.contains('bolaare')) return 'Ola Cabs';
     if (lower.contains('rapido')) return 'Rapido';
-    if (lower.contains('paytmqr')) return 'Paytm Merchant QR';
-    if (lower.contains('gpay-')) return 'GPay Merchant';
+    // E-commerce
+    if (lower.contains('amazon') || lower.contains('amzn')) return 'Amazon';
+    if (lower.contains('flipkart') || lower.contains('fkrt')) return 'Flipkart';
+    if (lower.contains('meesho')) return 'Meesho';
+    if (lower.contains('myntra')) return 'Myntra';
+    if (lower.contains('ajio')) return 'Ajio';
+    if (lower.contains('nykaa')) return 'Nykaa';
+    if (lower.contains('tatacliq')) return 'Tata CLiQ';
+    // Food
+    if (lower.contains('dominos') || lower.contains('domino')) return 'Domino\'s Pizza';
+    if (lower.contains('mcdonalds') || lower.contains('mcdonald')) return 'McDonald\'s';
+    if (lower.contains('kfc')) return 'KFC';
+    if (lower.contains('pizzahut')) return 'Pizza Hut';
+    if (lower.contains('starbucks')) return 'Starbucks';
+    // Payments
+    if (lower.contains('paytmqr') || lower.contains('paytm')) return 'Paytm Merchant';
+    if (lower.contains('gpay') || lower.contains('tez')) return 'GPay Merchant';
+    if (lower.contains('phonepe')) return 'PhonePe Merchant';
+    if (lower.contains('pinelabs')) return 'Pine Labs';
+    if (lower.contains('cred')) return 'CRED';
+    // Invest / Finance
+    if (lower.contains('groww') || lower.contains('gr0ww')) return 'Groww Invest';
+    if (lower.contains('zerodha') || lower.contains('kite')) return 'Zerodha';
+    if (lower.contains('upstox')) return 'Upstox';
+    if (lower.contains('smallcase')) return 'Smallcase';
+    if (lower.contains('coin')) return 'Zerodha Coin';
+    // Utilities & Bills
+    if (lower.contains('bescom') || lower.contains('msedcl') || lower.contains('tpddl')) return 'Electricity Bill';
+    if (lower.contains('bsnl')) return 'BSNL';
+    if (lower.contains('jio')) return 'Jio Recharge';
+    if (lower.contains('airtel')) return 'Airtel Recharge';
+    if (lower.contains('vi') && lower.contains('tele')) return 'Vi Recharge';
+    // Transit
+    if (lower.contains('ncmc') || lower.contains('metro')) return 'Mumbai Metro NCMC';
+    // Generic SBIPMO pattern (SBI payment order - often internal/NEFT)
+    if (lower.contains('sbipmo') || lower.contains('sbiepay')) return 'SBI Transfer';
 
-    // Extract handle before @
+    // Extract readable handle before @
     final parts = vpa.split('@');
     if (parts.isNotEmpty) {
-      final handle = parts[0].replaceAll(RegExp(r'\d+$'), '');
-      return _cleanMerchant(handle);
+      // Remove trailing digits (e.g. paytmqr281005050101150qre30z8gr -> remove after known prefix)
+      final handle = parts[0]
+          .replaceAll(RegExp(r'\d+$'), '')
+          .replaceAll(RegExp(r'^(paytmqr|rzp|gpay|phone|upi)', caseSensitive: false), '')
+          .trim();
+      if (handle.length > 1) return _cleanMerchant(handle);
     }
     return _cleanMerchant(vpa);
   }

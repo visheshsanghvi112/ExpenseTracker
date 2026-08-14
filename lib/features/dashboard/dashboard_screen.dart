@@ -18,6 +18,8 @@ class DashboardScreen extends ConsumerWidget {
     final transactions = ref.watch(transactionsProvider);
     final permission = ref.watch(smsPermissionProvider);
     final syncStatus = ref.watch(syncStatusProvider);
+    final isPureManual = ref.watch(isPureManualModeProvider);
+    final trackingStart = ref.watch(trackingStartDateProvider);
 
     final recentTransactions = transactions.take(12).toList();
     final now = DateTime.now();
@@ -53,34 +55,65 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
-          // SMS Sync Button with animation
-          IconButton(
-            icon: syncStatus.isSyncing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF0F172A)),
-                  )
-                : Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.sync_rounded, color: Color(0xFF0F172A), size: 20),
+          // Pure Manual / SMS Mode Toggle
+          GestureDetector(
+            onTap: () => ref.read(isPureManualModeProvider.notifier).state = !isPureManual,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              margin: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(
+                color: isPureManual ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isPureManual ? Icons.edit_note_rounded : Icons.sms_rounded,
+                    size: 14,
+                    color: isPureManual ? Colors.white : const Color(0xFF0F172A),
                   ),
-            tooltip: 'Sync SMS Inbox',
-            onPressed: syncStatus.isSyncing
-                ? null
-                : () async {
-                    if (permission.isGranted) {
-                      await ref.read(transactionsProvider.notifier).syncSms();
-                    } else {
-                      await ref.read(smsPermissionProvider.notifier).requestPermission();
-                    }
-                  },
+                  const SizedBox(width: 5),
+                  Text(
+                    isPureManual ? 'Manual' : 'SMS',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: isPureManual ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(width: 12),
+          // SMS Sync Button (hidden in pure manual mode)
+          if (!isPureManual)
+            IconButton(
+              icon: syncStatus.isSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF0F172A)),
+                    )
+                  : Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE2E8F0),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.sync_rounded, color: Color(0xFF0F172A), size: 20),
+                    ),
+              tooltip: 'Sync SMS Inbox',
+              onPressed: syncStatus.isSyncing
+                  ? null
+                  : () async {
+                      if (permission.isGranted) {
+                        await ref.read(transactionsProvider.notifier).syncSms();
+                      } else {
+                        await ref.read(smsPermissionProvider.notifier).requestPermission();
+                      }
+                    },
+            ),
+          const SizedBox(width: 8),
         ],
       ),
       body: RefreshIndicator(
@@ -96,8 +129,51 @@ class DashboardScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // SMS Permission Alert
-              if (!permission.isGranted)
+              // Tracking Start Date Banner
+              GestureDetector(
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: trackingStart,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime.now(),
+                    helpText: 'Select Tracking Start Date',
+                  );
+                  if (picked != null) {
+                    ref.read(trackingStartDateProvider.notifier).state = picked;
+                  }
+                },
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF0F172A)),
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Tracking from', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+                          Text(
+                            DateFormat('d MMM yyyy').format(trackingStart),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      const Text('Change', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF2563EB))),
+                    ],
+                  ),
+                ),
+              ),
+
+              // SMS Permission Alert (hidden in pure manual mode)
+              if (!isPureManual && !permission.isGranted)
                 Container(
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -133,8 +209,8 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
 
-              // Live Sync Status Card (Visible when syncing or after scan)
-              if (syncStatus.isSyncing || (syncStatus.message != null && syncStatus.message!.isNotEmpty))
+              // Live Sync Status Card (hidden in pure manual mode)
+              if (!isPureManual && (syncStatus.isSyncing || (syncStatus.message != null && syncStatus.message!.isNotEmpty)))
                 Container(
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -203,44 +279,75 @@ class DashboardScreen extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFFEF08A)),
                     ),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.help_outline_rounded, color: Color(0xFFCA8A04), size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${unreviewed.length} Transaction${unreviewed.length > 1 ? 's' : ''} Need Review',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF854D0E)),
+                        Row(
+                          children: [
+                            const Icon(Icons.help_outline_rounded, color: Color(0xFFCA8A04), size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${unreviewed.length} Transaction${unreviewed.length > 1 ? 's' : ''} Need Review',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF854D0E)),
+                                  ),
+                                  const Text(
+                                    'Tap Review to categorize or Skip to dismiss',
+                                    style: TextStyle(fontSize: 10, color: Color(0xFF713F12)),
+                                  ),
+                                ],
                               ),
-                              const Text(
-                                'Tap to categorize for clean analytics',
-                                style: TextStyle(fontSize: 11, color: Color(0xFF713F12)),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFCA8A04),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onPressed: () {
-                            showModalBottomSheet(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.transparent,
-                              builder: (_) => TransactionReviewSheet(transaction: unreviewed.first),
-                            );
-                          },
-                          child: const Text('Review', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            // Dismiss All button
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF854D0E),
+                                  side: const BorderSide(color: Color(0xFFFEF08A)),
+                                  padding: const EdgeInsets.symmetric(vertical: 6),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                onPressed: () {
+                                  ref.read(transactionsProvider.notifier).dismissAllReviews();
+                                },
+                                child: const Text('Dismiss All', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            // Review first item button
+                            Expanded(
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFCA8A04),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(vertical: 6),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => TransactionReviewSheet(transaction: unreviewed.first),
+                                  );
+                                },
+                                child: const Text('Review', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

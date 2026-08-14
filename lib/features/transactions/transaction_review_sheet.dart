@@ -157,7 +157,23 @@ class TransactionReviewSheet extends ConsumerWidget {
               );
             }).toList(),
           ),
-          const SizedBox(height: 10),
+          // Skip / Dismiss without categorizing
+          SizedBox(
+            width: double.infinity,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF94A3B8),
+              ),
+              icon: const Icon(Icons.skip_next_rounded, size: 16),
+              label: const Text('Skip – Keep as Other', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              onPressed: () {
+                final updated = transaction.copyWith(needsReview: false);
+                ref.read(transactionsProvider.notifier).updateTransaction(updated);
+                Navigator.pop(context);
+              },
+            ),
+          ),
+          const SizedBox(height: 6),
         ],
       ),
     );
