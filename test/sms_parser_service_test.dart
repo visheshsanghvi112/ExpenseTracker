@@ -153,4 +153,109 @@ void main() {
       expect(result.type, 'credit');
     });
   });
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // NLP Context Scorer: Promo vs Real Transaction discrimination
+  // ────────────────────────────────────────────────────────────────────────────
+  group('NLP Context Scorer – Promo Rejection Tests', () {
+    // ── Should be REJECTED (promos, offers, informational) ──────────────────
+
+    test('Westside spend-offer SMS rejected', () {
+      const sms = 'Extra 20% OFF on SALE styles on spends of Rs 8K. The early shoppers always win at Westside.';
+      expect(parser.isFinancialSms(sms, sender: 'AD-WSTSID-P'), isFalse);
+    });
+
+    test('Cashback-on-spend promo rejected (conditional amount)', () {
+      const sms = 'Get Rs.500 cashback on spends above Rs.2000 at partner merchants. Valid till 31 Aug. T&C apply.';
+      expect(parser.isFinancialSms(sms, sender: 'AD-HDFCBK-P'), isFalse);
+    });
+
+    test('Flat discount promo rejected', () {
+      const sms = 'Flat 20% off up to Rs.300 on your next order. Use code SAVE20. Shop now: bit.ly/xyz';
+      expect(parser.isFinancialSms(sms, sender: 'AD-SWIGGY-P'), isFalse);
+    });
+
+    test('Pre-approved loan offer rejected', () {
+      const sms = 'You are pre-approved for a Personal Loan of up to Rs.5,00,000 at 10.5% p.a. Tap to apply: https://hdfc.bank/loan';
+      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isFalse);
+    });
+
+    test('Earn reward points promo rejected', () {
+      const sms = 'Earn 5X reward points on all weekend spends of Rs.1000 or more on your HDFC Credit Card. Valid 10–12 Aug.';
+      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isFalse);
+    });
+
+    test('Credit card bill due alert (informational, future tense) rejected', () {
+      const sms = 'Rs.14,234 will be due on 20-Aug-2026 for your HDFC Credit Card XX8663. Pay now to avoid interest.';
+      // This is informational, not a transaction — amount will be DUE, not was debited
+      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isFalse);
+    });
+
+    test('Portfolio update SMS rejected (no transaction)', () {
+      const sms = 'Your Angel One Portfolio: Current Value Rs.44,219 | Returns Rs.-14,228 (-24%). Check: ct3.io/xyz';
+      expect(parser.isFinancialSms(sms, sender: 'JM-ANGONE-S'), isFalse);
+    });
+
+    test('Minimum recharge promo rejected', () {
+      const sms = 'Recharge with min Rs.199 and get 3GB/day for 28 days. Offer valid today only!';
+      expect(parser.isFinancialSms(sms, sender: 'AD-JIOTEL-P'), isFalse);
+    });
+
+    test('Scratch card win promo rejected', () {
+      const sms = 'Congrats! You have won a scratch card worth Rs.250. Scratch now on PhonePe app!';
+      expect(parser.isFinancialSms(sms, sender: 'AD-PHPE-P'), isFalse);
+    });
+
+    test('Dream11 / gaming promo with amount rejected', () {
+      const sms = 'Join Dream11 and win Rs.1 Lakh! Use code FIRST to get Rs.100 bonus cash. T&C apply.';
+      expect(parser.isFinancialSms(sms, sender: 'AD-DRM11-P'), isFalse);
+    });
+
+    test('Cashback voucher (future tense credit) rejected', () {
+      const sms = 'Rs.200 cashback will be credited within 7 days on your next Swiggy order above Rs.400.';
+      expect(parser.isFinancialSms(sms, sender: 'AD-SWIGGY-P'), isFalse);
+    });
+
+    // ── Should be ACCEPTED (real transactions) ───────────────────────────────
+
+    test('Real HDFC debit SMS accepted', () {
+      const sms = 'Rs.1,413.00 debited from HDFC Bank A/c XX8663 on 07-Aug-26 at Swiggy. Avl Bal Rs.22,847.00. -HDFC';
+      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isTrue);
+    });
+
+    test('Real SBI NEFT credit accepted', () {
+      const sms = 'Your A/c XXXX1234 is credited with Rs.15,000.00 by NEFT on 08-08-2026. Avl Bal Rs.50,000.00. -SBI';
+      expect(parser.isFinancialSms(sms, sender: 'JM-SBIBNK-S'), isTrue);
+    });
+
+    test('Real UPI debit accepted', () {
+      const sms = 'Rs.500.00 debited from your A/c XX5532 via UPI on 12-08-2026. UPI Ref: 432198765432. Avl Bal: Rs.8,000.';
+      expect(parser.isFinancialSms(sms, sender: 'JA-AXISBK-S'), isTrue);
+    });
+
+    test('Real salary credit accepted', () {
+      const sms = 'Salary of Rs.42,500.00 credited to your A/c XXXX7059 on 01-Aug-2026. Avl Bal Rs.44,200.00. -BOB';
+      expect(parser.isFinancialSms(sms, sender: 'JD-BOBSMS-S'), isTrue);
+    });
+
+    test('Real refund credited accepted (official sender)', () {
+      const sms = 'Refund of Rs.399.00 has been credited to your A/c XX8663 from Amazon on 10-Aug-2026. -HDFC';
+      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isTrue);
+    });
+
+    test('Real ATM cash withdrawal accepted', () {
+      const sms = 'Rs.10,000 cash withdrawal from ATM on 11-Aug-2026 16:27. A/c XX5532. Avl Bal Rs.22,000. -AXIS';
+      expect(parser.isFinancialSms(sms, sender: 'JA-AXISBK-S'), isTrue);
+    });
+
+    test('Real HDFC credit card spend accepted', () {
+      const sms = 'Rs.1413 spent on HDFC Credit Card XX8663 on 07-Aug-2026 at 22:18 at Swiggy. -HDFC';
+      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isTrue);
+    });
+
+    test('EMI deduction accepted', () {
+      const sms = 'EMI of Rs.4,567 debited from A/c XX1780 on 05-Aug-2026. Avl Bal Rs.12,000. -AXIS';
+      expect(parser.isFinancialSms(sms, sender: 'JA-AXISBK-S'), isTrue);
+    });
+  });
 }

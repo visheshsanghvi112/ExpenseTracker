@@ -84,10 +84,11 @@ class SmsParserService {
     caseSensitive: false,
   );
 
-  // Credit signals (including Bank of Baroda "Credited to", "Cr. to", "credited with")
+  // Credit signals — only VERBS, not nouns like "Credit Card"
+  // Note: 'credit card' and 'credit limit' are excluded via word boundary context
   static final _creditRe = RegExp(
-    r'\b(?:credited|credit|received|refund|cashback|deposited|'
-    r'added|reward|reversal|transferred to your|salary|stipend|dividend|Credited to|credited with|Cr\.|Cr)\b',
+    r'\b(?:credited|credit(?:ed)?\s+(?:to|with|from|in)|received|refund|deposited|'
+    r'added\s+to|reward(?:s)?\s+(?:credited|received)|reversal|transferred\s+to\s+your|salary|stipend|dividend|Credited to|credited with|Cr\.|Cr)\b',
     caseSensitive: false,
   );
 
@@ -163,7 +164,150 @@ class SmsParserService {
     caseSensitive: false,
   );
 
-  // Anti-Spam & Fake Credit Bait Signals (Excludes genuine bank messages)
+  // ─────────────────────────────────────────────────────────────────────────
+  // CONTEXT-AWARE NLP ANTI-PROMO ENGINE
+  // ─────────────────────────────────────────────────────────────────────────
+  //
+  // Problem: Promo SMS like "Get Rs.500 cashback on spends above Rs.2000"
+  // contain amounts AND credit keywords → naive regex falsely accepts them.
+  //
+  // Solution: Score every SMS on ~30 contextual signals. A positive total
+  // means "real transaction"; negative or zero means "promo / informational".
+
+  // ── POSITIVE SIGNALS (real, completed transactions) ───────────────────────
+
+  /// Past-tense completion verbs — the STRONGEST signal of a real transaction.
+  /// "has been debited", "is debited", "was debited", "debited from your a/c"
+  static final _completedDebitRe = RegExp(
+    r'\b(?:has been debited|is debited|was debited|debited from|debited to|'
+    r'spent on|spent at|spent using|paid at|payment (?:of|done|made|successful)|'
+    r'purchase of|purchase at|charged to|auto-debited|auto debit|emi deducted|'
+    r'withdrawn from|cash withdrawal|cash removed|emi of|emi debited|'
+    r'autopay deducted|standing instruction|si deducted|Dr\. from|Dr from)\b',
+    caseSensitive: false,
+  );
+
+  static final _completedCreditRe = RegExp(
+    r'\b(?:has been credited|is credited|was credited|credited to your|credited to a\/c|'
+    r'credited to acct|credited with|received from|transferred to your|'
+    r'refund credited|refund of|salary credited|neft credited|imps credited|'
+    r'upi credited|money received|amount received|Cr\. to|Cr to)\b',
+    caseSensitive: false,
+  );
+
+  /// Bank/transaction reference IDs — extremely strong real-txn signal.
+  static final _txnRefRe = RegExp(
+    r'\b(?:UPI Ref(?:erence)?(?:\s*No\.?)?\s*[:\s]?[0-9A-Z]{6,}|'
+    r'Ref(?:erence)?\s*(?:No\.?|#)?\s*[:\s]?[0-9A-Z]{6,}|'
+    r'Txn\s*(?:ID|No\.?|#)?\s*[:\s]?[0-9A-Z]{6,}|'
+    r'Auth(?:orisation)?\s*(?:Code|No\.?)?\s*[:\s]?[0-9A-Z]{4,}|'
+    r'IMPS\s*Ref|NEFT\s*UTR|RTGS\s*UTR)\b',
+    caseSensitive: false,
+  );
+
+  /// Available/closing balance update — only appears on real transaction confirmations.
+  static final _balUpdateRe = RegExp(
+    r'\b(?:Avl\.?\s*Bal|AvlBal|Available\s*Bal|Closing\s*Bal|Net\s*Bal|'
+    r'Total\s*Bal|A\/c\s*Bal|Avl\s*Amt|Bal\s*(?:Rs\.?|INR|₹)?\s*[\d,]+)\b',
+    caseSensitive: false,
+  );
+
+  // ── NEGATIVE SIGNALS (promotional / informational / conditional) ──────────
+
+  /// Conditional amount phrases — the amount is a THRESHOLD, not a transaction.
+  /// "on spends above Rs X", "on orders above Rs X", "minimum spend Rs X"
+  static final _conditionalAmountRe = RegExp(
+    r'\b(?:on\s+(?:spends?|orders?|purchases?|transactions?|recharge)\s+(?:of\s+)?(?:above|over|more\s+than|upto|up\s+to|min(?:imum)?|worth|above\s+rs|of\s+rs)?|'
+    r'on\s+(?:minimum|min\.?)\s+(?:spends?|orders?|purchases?|transactions?)|'
+    r'minimum\s+(?:spends?|orders?|purchases?|transaction|recharge)\s+of|'
+    r'min\.?\s+(?:spends?|orders?|purchases?)|'
+    r'spend\s+(?:rs\.?\s*)?[\d,]+\s+(?:or more|and above|to get|to earn|to avail)|'
+    r'transactions?\s+(?:above|of|worth)\s+(?:rs\.?)?[\d,]+)\b',
+    caseSensitive: false,
+  );
+
+  /// Offer / promotion trigger words.
+  static final _promoTriggerRe = RegExp(
+    r'\b(?:offer|discount|cashback\s+of\s+(?:up\s+to|upto|flat)|'
+    r'get\s+(?:rs\.?|inr|₹)?\s*[\d,]+(?:\.\d{1,2})?\s*(?:cashback|off|back|bonus|reward|voucher)|'
+    r'earn\s+(?:rs\.?|inr|₹|upto|up\s+to)?\s*[\d,]*\s*(?:cashback|reward|points?|bonus)|'
+    r'win\s+(?:rs\.?|inr|₹)?\s*[\d,]+|'
+    r'flat\s+(?:[\d]+%|rs\.?\s*[\d,]+)\s+(?:off|cashback|discount)|'
+    r'(?:[\d]+%|up\s+to\s+[\d]+%)\s+(?:off|cashback|discount)|'
+    r'avail\s+(?:now|today|offer|cashback|discount)|'
+    r'exclusive\s+offer|special\s+offer|limited\s+(?:time|period|offer)|'
+    r'hurry|today\s+only|last\s+(?:chance|day)|expires?\s+(?:in|on|at|today)|'
+    r'valid\s+(?:till|until|upto|through)|validity|'
+    r'voucher\s+code|coupon\s+code|promo\s+code|use\s+code|'
+    r'pre-approved|pre\s+approved|you\s+(?:are\s+)?(?:pre-)?approved|'
+    r'loan\s+(?:offer|approved|eligible)|'
+    r'upgrade\s+(?:now|your|to)|'
+    r'congratulations?|congrats\b|winner|won\b|prize|lucky|'
+    r'rummy|poker|fantasy|dream11|ludo|cricket\s+league|'
+    r'click\s+(?:here|now|to)|tap\s+(?:here|to)|'
+    r'download\s+(?:now|app|the)|install\s+(?:app|now)|'
+    r'subscribe\s+(?:now|to)|renewal\s+(?:offer|discount))\b',
+    caseSensitive: false,
+  );
+
+  /// Future-tense credit promises — "Rs.500 will be credited" in promo context,
+  /// OR informational payment-due notices that are NOT real debits.
+  static final _futureCreditRe = RegExp(
+    r'\b(?:will\s+be\s+(?:credited|added|transferred|refunded|reversed|due)|'
+    r'shall\s+be\s+(?:credited|added)|'
+    r'to\s+be\s+credited|'
+    r'(?:payment|amount|total)\s+(?:due|outstanding|payable)\s+(?:is|of|on)|'
+    r'minimum\s+(?:amount\s+)?due|total\s+outstanding|'
+    r'(?:get|earn|receive|avail)\s+(?:rs\.?|inr|₹)?\s*[\d,]+(?:\.\d{1,2})?\s*(?:cashback|reward|bonus|back))\b',
+    caseSensitive: false,
+  );
+
+
+  /// Billing statement patterns — definitively informational, NOT a transaction.
+  /// "payment due", "to avoid interest", "pay now before", "statement for",
+  /// "total amount due", "outstanding balance"
+  static final _billStatementRe = RegExp(
+    r'\\b(?:(?:pay|clear)\\s+(?:now|before|by|today)\\s+to\\s+avoid|'
+    r'to\\s+avoid\\s+(?:late\\s+fee|interest|penalty|charges)|'
+    r'interest\\s+(?:charges?|will\\s+be|may\\s+be)|'
+    r'total\\s+amount\\s+due|outstanding\\s+(?:amount|balance|dues?)|'
+    r'bill\\s+(?:statement|summary|generated|for\\s+the\\s+period)|'
+    r'statement\\s+(?:generated|for|of)|'
+    r'due\\s+(?:amount|date|on|by)\\s+(?:is|:)?\\s*(?:Rs\\.?|INR|₹)?\\s*[\\d,]+|'
+    r'your\\s+(?:credit\\s+card\\s+)?(?:bill|statement|dues?)\\s+(?:of|for|is))\\b',
+    caseSensitive: false,
+  );
+
+  /// URL / link signals — real bank SMS almost never contain clickable links.
+  static final _urlRe = RegExp(
+    r'(?:https?:\/\/|bit\.ly\/|tinyurl\.com|t\.co\/|goo\.gl\/|'
+    r'onelink\.to|pg\.app|app\.link|adj\.st|\.link\b|'
+    r'[a-z0-9\-]+\.(?:page|site|info|online|store|shop)\/)',
+    caseSensitive: false,
+  );
+
+  /// Reward / points language — "earned 250 reward points", "10X points".
+  static final _rewardPointsRe = RegExp(
+    r'\b(?:reward\s+points?|cashback\s+points?|bonus\s+points?|loyalty\s+points?|'
+    r'[\d]+[xX]\s+(?:points?|rewards?)|points?\s+(?:earned|credited|added|redeemed)|'
+    r'miles?\s+(?:earned|credited)|voucher\s+(?:worth|of)|'
+    r'scratch\s+(?:card|now)|spin\s+(?:and\s+win|now|the\s+wheel))\b',
+    caseSensitive: false,
+  );
+
+  /// Generic marketing broadcast language.
+  static final _broadcastRe = RegExp(
+    r'\b(?:dear\s+(?:customer|valued|member|user)\s*,?\s*'
+    r'(?:we\s+(?:are\s+)?(?:pleased|happy|excited|delighted|glad)|'
+    r'(?:enjoy|avail|explore|discover|check\s+out))|'
+    r'as\s+a\s+(?:valued|loyal|special|preferred)\s+(?:customer|member)|'
+    r'exclusively\s+for\s+you|'
+    r'based\s+on\s+your\s+(?:spend|usage|profile|history)|'
+    r'you\s+(?:can|may|are)\s+(?:now\s+)?(?:avail|enjoy|use|access|get|earn|win))\b',
+    caseSensitive: false,
+  );
+
+  // Anti-Spam bait for non-official senders (kept for backward compat)
   static final _spamBaitRe = RegExp(
     r'\b(?:claim|bonus|congrats|congratulations|winner|rummy|poker|dream11|'
     r'spin|expires in|apply now|pre-approved loan|loan approved|cashback of up to|'
@@ -174,11 +318,6 @@ class SmsParserService {
   // Personal Mobile Number Sender Regex
   static final _phoneSenderRe = RegExp(r'^(?:\+?91)?[6-9]\d{9}$');
 
-  // Ref / Txn ID / Account verification pattern
-  static final _txRefOrAccountRe = RegExp(
-    r'(?:A\/c|A\/C|Ac|acct|account|card|UPI|Ref|Txn|IMPS|NEFT|RTGS|VPA|AvlBal|Avlbl|Total Bal|Dr\.|Cr\.|debited|credited)',
-    caseSensitive: false,
-  );
 
   // ─────────────────────────────────────────────
   // PARSER MAIN ENTRY
@@ -276,27 +415,112 @@ class SmsParserService {
   // INDIVIDUAL EXTRACTORS & ANTI-SPAM DEFENSE
   // ─────────────────────────────────────────────
 
+  /// Core decision gate. Returns true only when the SMS describes a REAL,
+  /// COMPLETED financial transaction — not a promo, offer, OTP, or info SMS.
   bool isFinancialSms(String body, {String? sender}) {
-    // 1. Check if sender is personal phone number
+    // ── Hard rejects (always false, no scoring needed) ─────────────────────
     if (sender != null && _phoneSenderRe.hasMatch(sender.trim())) return false;
-
-    // 2. Reject failed / declined / reversed transactions immediately
     if (_declinedRe.hasMatch(body)) return false;
 
-    // 3. Reject spam bait ONLY IF it's not an official bank sender
     final isOfficialSender = sender != null && _financialSenderRe.hasMatch(sender.trim());
+
+    // Non-official sender + spam bait → instant reject
     if (!isOfficialSender && _spamBaitRe.hasMatch(body)) return false;
 
-    // 4. Official sender path
-    if (isOfficialSender) {
-      return _hasAmountRe.hasMatch(body) &&
-          (_debitRe.hasMatch(body) || _creditRe.hasMatch(body) || body.contains('credited') || body.contains('debited'));
-    }
+    // Must have an amount to be a transaction at all
+    if (!_hasAmountRe.hasMatch(body)) return false;
 
-    // 5. Fallback for unrecognised senders: MUST have amount AND debit/credit keyword AND bank account/ref verification
-    return _hasAmountRe.hasMatch(body) &&
-        (_debitRe.hasMatch(body) || _creditRe.hasMatch(body)) &&
-        _txRefOrAccountRe.hasMatch(body);
+    // ── Context scoring ────────────────────────────────────────────────────
+    final score = _contextScore(body, isOfficialSender: isOfficialSender);
+
+    // For official bank senders we are more lenient (threshold = 0);
+    // for unknown senders we require a stronger positive signal (threshold = 20).
+    return score >= (isOfficialSender ? 1 : 20);
+  }
+
+  /// Returns a contextual confidence score.
+  /// > 0  → likely a real transaction
+  /// <= 0 → likely promotional / informational
+  int _contextScore(String body, {bool isOfficialSender = false}) {
+    int score = 0;
+
+    // ── STRONG POSITIVE signals ────────────────────────────────────────────
+
+    // Completed debit verb ("debited from", "spent on") → +50
+    if (_completedDebitRe.hasMatch(body)) score += 50;
+
+    // Completed credit verb ("credited to", "salary credited") → +50
+    if (_completedCreditRe.hasMatch(body)) score += 50;
+
+    // Transaction reference ID present → +30
+    if (_txnRefRe.hasMatch(body)) score += 30;
+
+    // Balance update in same SMS → +25 (only appears in real bank confirmations)
+    if (_balUpdateRe.hasMatch(body)) score += 25;
+
+    // Account number / card ending present → +20
+    if (_accountRe.hasMatch(body) || _accountFallbackRe.hasMatch(body)) score += 20;
+
+    // Official sender bonus → +15
+    if (isOfficialSender) score += 15;
+
+    // Generic debit/credit keyword (weaker, but still positive) → +10
+    if (_debitRe.hasMatch(body)) score += 10;
+    if (_creditRe.hasMatch(body)) score += 10;
+
+    // ── STRONG NEGATIVE signals ────────────────────────────────────────────
+
+    // Conditional amount phrase ("on spends above Rs X") → -60
+    // This is the #1 false-positive source for promo SMS
+    if (_conditionalAmountRe.hasMatch(body)) score -= 60;
+
+    // Promo trigger words ("Get cashback", "Flat 20% off", "Earn reward") → -50
+    if (_promoTriggerRe.hasMatch(body)) score -= 50;
+
+    // Future-tense credit promise / bill-due notice → -50
+    // Exception: refund from official sender partially offset by +15 sender bonus
+    if (_futureCreditRe.hasMatch(body)) score -= 50;
+
+    // Billing statement / payment-due notice → -60 (definitively not a transaction)
+    if (_billStatementRe.hasMatch(body)) score -= 60;
+
+    // URL / link in SMS → -40 (real bank txn SMS very rarely have links)
+    if (_urlRe.hasMatch(body)) score -= 40;
+
+    // Reward points language → -35
+    if (_rewardPointsRe.hasMatch(body)) score -= 35;
+
+    // Broadcast marketing language → -25
+    if (_broadcastRe.hasMatch(body)) score -= 25;
+
+    // ── CONTEXTUAL AMOUNT POSITION CHECK ──────────────────────────────────
+    // Check whether the FIRST amount in the SMS appears immediately after
+    // a conditional/promo phrase. If so, subtract more points.
+    if (_isPromoPositionedAmount(body)) score -= 30;
+
+    return score;
+  }
+
+  /// Returns true when the first Rs/INR/₹ amount in the SMS appears within
+  /// 60 characters AFTER a conditional phrase like "on spend of", "get",
+  /// "earn", "worth", "of up to" — i.e. it's an offer threshold, not a txn amount.
+  bool _isPromoPositionedAmount(String body) {
+    final amountMatch = _hasAmountRe.firstMatch(body);
+    if (amountMatch == null) return false;
+
+    // Look at the 80 characters BEFORE the amount for promo intro words
+    final start = amountMatch.start;
+    final prefix = body.substring(0, start).toLowerCase();
+    final prefixWindow = prefix.length > 80 ? prefix.substring(prefix.length - 80) : prefix;
+
+    return RegExp(
+      r'(?:get|earn|win|avail|save|enjoy|flat|upto|up to|extra|bonus|'
+      r'of up to|worth|cashback of|discount of|voucher of|reward of|'
+      r'offer of|benefit of|on spend(?:ing|s)? of|on order(?:s)? of|'
+      r'on purchase(?:s)? of|on recharge of|on transaction(?:s)? of|'
+      r'max(?:imum)?|min(?:imum)?|up to)\s*$',
+      caseSensitive: false,
+    ).hasMatch(prefixWindow.trimRight());
   }
 
   double? extractAmount(String body) {
