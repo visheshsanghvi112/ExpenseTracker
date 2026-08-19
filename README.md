@@ -1,45 +1,62 @@
-# 💳 SpendTrace — Intelligent On-Device Expense & Debt Tracker
-
 <div align="center">
+
+# 💳 SpendTrace
+### *Intelligent On-Device Expense & Debt Tracker*
+
+<p align="center">
+  <img src="docs/images/hero_banner.jpg" alt="SpendTrace Hero Banner" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" />
+</p>
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
-[![Tests](https://img.shields.io/badge/Tests-60%2F60%20Passing-success?style=for-the-badge&logo=githubactions&logoColor=white)](#-running-tests)
+[![Tests](https://img.shields.io/badge/Tests-60%2F60%20Passed-success?style=for-the-badge&logo=githubactions&logoColor=white)](#-running-tests)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Offline-blueviolet?style=for-the-badge&logo=shield&logoColor=white)](#-privacy--security-first)
 [![LinkedIn](https://img.shields.io/badge/Connect-Vishesh%20Sanghvi-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/vishesh-sanghvi/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](#-license)
 
 <br/>
 
-**SpendTrace** is an intelligent, offline-first personal finance and debt tracker for Android built with Flutter. It automatically tracks expenses, income, and debt ledgers by analyzing transactional notifications directly on your device using a generalized **Semantic Slot Extraction & Noise-Cancellation Parsing Engine** — with **zero cloud dependencies** and **zero data leaving your phone**.
+**SpendTrace** is an ultra-fast, privacy-first, offline personal finance and peer-to-peer debt ledger for Android. It transforms noisy, unstructured SMS notifications into categorized financial intelligence with **zero cloud dependencies** and **zero data leaving your device**.
+
+<br/>
+
+| ⚡ Latency | 🛡️ Privacy | 🧠 Architecture | 🎯 Test Suite |
+| :---: | :---: | :---: | :---: |
+| **< 1ms / SMS** | **100% On-Device** | **Generalized Slot Extraction** | **60/60 Passing** |
 
 </div>
 
 ---
 
 > [!TIP]
-> ### 📲 Download APK & Test the App
-> You can build or download the APK to test SpendTrace on your real-world SMS notifications!  
-> If you test the app, spot any unhandled message format, or have suggestions:  
+> ### 📲 Download APK, Test & Send Feedback!
+> Want to test SpendTrace with your real-world messages? Download or compile the APK for your Android device!  
+> If you have suggestions, feature ideas, or spot unique SMS formats:  
 > 👉 **[DM Vishesh Sanghvi on LinkedIn](https://www.linkedin.com/in/vishesh-sanghvi/)**
+
+---
+
+<p align="center">
+  <img src="docs/images/features_preview.jpg" alt="SpendTrace Features Showcase" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" />
+</p>
 
 ---
 
 ## 📑 Table of Contents
 
+- [✨ Feature Highlights](#-feature-highlights)
 - [🌐 The 360° Financial Ecosystem](#-the-360-financial-ecosystem)
-- [✨ Key Features](#-key-features)
-- [🧠 Generalized Parsing Engine Architecture](#-generalized-parsing-engine-architecture)
-  - [Why Template Matching Fails & How We Cope with Differences](#why-template-matching-fails--how-we-cope-with-differences)
+- [🧠 Generalized Parsing Engine Deep Dive](#-generalized-parsing-engine-deep-dive)
+  - [Why Rigid Templates Fail & How We Cope with Variations](#why-rigid-templates-fail--how-we-cope-with-variations)
   - [The Multi-Pass Semantic Extraction Pipeline](#the-multi-pass-semantic-extraction-pipeline)
   - [1. Independent Entity Slot Extraction](#1-independent-entity-slot-extraction)
-  - [2. Semantic Noise Masking & Slicing](#2-semantic-noise-masking--slicing)
-  - [3. Subject-Object Money Flow Resolution](#3-subject-object-money-flow-resolution)
+  - [2. Semantic Noise Masking & Counterparty Slicing](#2-semantic-noise-masking--counterparty-slicing)
+  - [3. Subject-Object Money Flow Resolution (Debit vs Credit)](#3-subject-object-money-flow-resolution-debit-vs-credit)
   - [4. Cross-Channel Dual-SMS Deduplication](#4-cross-channel-dual-sms-deduplication)
   - [5. Promotional Footer Tolerance](#5-promotional-footer-tolerance)
   - [6. Adaptive On-Device Continuous Learning](#6-adaptive-on-device-continuous-learning)
-- [📖 Khatabook & Udhaari Person Ledger](#-khatabook--udhaari-debt-ledger)
+- [📖 Khatabook (Udhaari) Person Ledger](#-khatabook-udhaari-person-ledger)
 - [📊 Analytics & Cashflow Visualization](#-analytics--cashflow-visualization)
 - [🏦 Tested Banks, Wallets & Platforms](#-tested-banks-wallets--platforms)
 - [🏗️ Technical Architecture & Stack](#️-technical-architecture--stack)
@@ -47,26 +64,50 @@
 - [🚀 Getting Started & Installation](#-getting-started--installation)
 - [🧪 Running Tests](#-running-tests)
 - [🔒 Privacy & Security First](#-privacy--security-first)
-- [🤝 Feedback & Community](#-feedback--community)
+- [🤝 Feedback & Connect](#-feedback--connect)
+
+---
+
+## ✨ Feature Highlights
+
+```
+┌───────────────────────────┬───────────────────────────┬───────────────────────────┐
+│ ⚡ Auto SMS Ingestion     │ 👥 Khatabook Ledger       │ 📈 Interactive Analytics  │
+│ Scans 50,000+ SMS in      │ Track loans given/taken,  │ Monthly trends, donut     │
+│ seconds via native Kotlin │ split group dining bills, │ expense breakdown, and    │
+│ ContentResolver channel.  │ 1-tap full settlements.   │ live cashflow curves.     │
+├───────────────────────────┼───────────────────────────┼───────────────────────────┤
+│ 🏷️ Adaptive Rule Engine   │ 💳 Multi-Card Carousel    │ ⏰ Smart Bill Forecaster  │
+│ Learns custom merchant    │ Live verified balance     │ Detects credit card dues, │
+│ names & categories right  │ timeline across HDFC,     │ utility deadlines & SIP   │
+│ from user edits.          │ SBI, ICICI, Axis & more.  │ mandates 30 days ahead.   │
+└───────────────────────────┴───────────────────────────┴───────────────────────────┘
+```
 
 ---
 
 ## 🌐 The 360° Financial Ecosystem
 
-Real-world spending does not happen solely through bank account debit alerts. SpendTrace bridges the entire spectrum of modern personal finance:
+Real-world spending extends far beyond bank account alerts. SpendTrace unifies the entire spectrum of mobile and offline personal finance:
 
-```
-                              THE COMPLETE SPENDING ECOSYSTEM
-                                             │
-      ┌──────────────────────────────────────┼──────────────────────────────────────┐
-      │                                      │                                      │
-      ▼                                      ▼                                      ▼
-1. DIRECT BANK/UPI/CARD            2. MERCHANT & BNPL/WALLETS           3. CASH & SPLITS (OFFLINE)
- • Bank A/C debits (HDFC, SBI)      • E-Commerce (Amazon, Flipkart)      • Physical cash payments
- • UPI Apps (GPay, PhonePe)         • Food/Grocery (Swiggy, Blinkit)     • Group dinner splits
- • Credit/Debit Cards (POS/Online)  • Cabs & Rides (Uber, Ola, Rapido)   • Khatabook / Udhaari loans
- • ATM Cash withdrawals             • BNPL & Wallets (Simpl, LazyPay)    • Friends & Family IOUs
-                                    • Subscriptions & Utilities (Jio)
+```mermaid
+graph TD
+    A[Raw Unstructured Spend Signals] --> B[Direct Bank / UPI / Cards]
+    A --> C[Merchant Order Confirmations]
+    A --> D[BNPL & Digital Wallets]
+    A --> E[Khatabook & Group Splits]
+    A --> F[Cash & Offline Transactions]
+
+    B --> G[SpendTrace Semantic Engine]
+    C --> G
+    D --> G
+    E --> G
+    F --> G
+
+    G --> H[(Encrypted Local SQLite)]
+    H --> I[Live Dashboard & Trends]
+    H --> J[Khatabook Balance Ledger]
+    H --> K[Multi-Account Balances]
 ```
 
 1. **Direct Bank, Card & UPI SMS**: High-speed extraction of debits, credits, account numbers, UTR/RRN trace numbers, and live account balances.
@@ -77,30 +118,19 @@ Real-world spending does not happen solely through bank account debit alerts. Sp
 
 ---
 
-## ✨ Key Features
+## 🧠 Generalized Parsing Engine Deep Dive
 
-- **⚡ Instant On-Device SMS Sync**: Ingests and categorizes 50,000+ SMS in seconds via low-level native Android `ContentResolver` coroutines.
-- **🛡️ 100% Offline & Private**: Zero cloud sync, zero telemetry, zero external APIs. All data remains inside your sandboxed local SQLite database.
-- **👥 Khatabook (Udhaari) Person Ledger**: Dual-entry balance ledger to track loans given vs borrowed, featuring 1-tap full and partial settlements.
-- **🏷️ Adaptive Rule Engine**: Automatically assigns categories (Food, Travel, Groceries, Investments, Shopping, etc.) and allows users to define on-device learning rules.
-- **📈 Interactive Financial Analytics**: Visual cashflow breakdowns, monthly trends, and spending distribution donut/bar charts powered by `fl_chart`.
-- **💳 Multi-Account & Balance Tracking**: Live timeline of available balances across bank accounts, cards, and wallets.
-- **⏰ Upcoming Bill & SIP Reminders**: Surfaces impending credit card dues, utility bills, and mutual fund SIP payments within a 30-day window.
-- **🚫 Ignored Senders Management**: Custom control over which SMS senders should be excluded from financial calculations.
-
----
-
-## 🧠 Generalized Parsing Engine Architecture
-
-### Why Template Matching Fails & How We Cope with Differences
+### Why Rigid Templates Fail & How We Cope with Variations
 
 Financial SMS in India follow loosely structured, non-standardized formats with hundreds of variations in word order, punctuation, and terminology across 200+ banks, payment gateways, and UPI apps.
 
-| Approach | How It Works | Failure Mode |
-| :--- | :--- | :--- |
-| **Brittle Regex Templates** | Matches rigid strings like `A/c XX1234 debited by Rs 500 at MERCHANT` | Breaks if the bank swaps words, omits a dot, or reorders phrases |
-| **Cloud LLMs** | Sends raw SMS to external server for JSON extraction | High latency ($1-3s$), subscription cost, severe privacy hazard |
-| **SpendTrace Semantic Slot Engine** | **Extracts independent semantic entities, cancels noise, and resolves grammatical valence** | **100% Offline, sub-millisecond, handles arbitrary word order** |
+| Criteria | Rigid Regex Templates | Cloud LLMs | SpendTrace Semantic Slot Engine |
+| :--- | :--- | :--- | :--- |
+| **Variations Handling** | ❌ Breaks on word swaps/typos | ⚠️ Inconsistent formatting | **✅ Position-agnostic slot extraction** |
+| **Privacy & Security** | ✅ On-device | ❌ Severe privacy risk | **🛡️ 100% Offline & Private** |
+| **Execution Latency** | ⚡ < 1ms | ⏳ 1,000ms – 3,000ms | **⚡ < 1ms per SMS** |
+| **Operational Cost** | 💰 $0.00 | 💸 Monthly API/Token Fees | **💰 $0.00 Free & Open Source** |
+| **Offline Capability** | ✅ Yes | ❌ Requires Internet | **✈️ Works in Airplane Mode** |
 
 ---
 
@@ -155,7 +185,7 @@ Entities are discovered anywhere in the sentence, independent of sentence struct
 
 ---
 
-### 2. Semantic Noise Masking & Slicing
+### 2. Semantic Noise Masking & Counterparty Slicing
 To identify the counterparty, the engine masks known semantic spans (Amount, Account, Balance, Reference IDs, and support disclaimers like *"Call 1800..."*, *"If not you report"*). 
 
 The remaining text is evaluated against **Directional Relational Connectives**:
@@ -169,7 +199,7 @@ The remaining text is evaluated against **Directional Relational Connectives**:
 
 ---
 
-### 3. Subject-Object Money Flow Resolution
+### 3. Subject-Object Money Flow Resolution (Debit vs Credit)
 Bank SMS messages often combine debit and credit phrasing in the same alert:
 > *"Your A/C XX1234 is debited by Rs 350.00 on 18-08-26 and credited to VPA quickmart@ptyes."*
 
@@ -206,18 +236,20 @@ When an unfamiliar local merchant or QR handle (e.g. `xy_198273@paytm`) is encou
 
 ---
 
-## 📖 Khatabook & Udhaari Debt Ledger
+## 📖 Khatabook (Udhaari) Person Ledger
 
 SpendTrace includes an integrated **Peer-to-Peer Debt & Credit Manager**:
 
-- **Net Balance Summary**:
-  - 🟢 **You Will Get** (Lent to friends / family)
-  - 🔴 **You Will Give** (Borrowed funds)
-  - ⚖️ **Net Balance** (Total receivable minus payable)
-- **Person Ledger View**:
-  - Full transaction timeline per individual.
-  - One-tap **Full Settlement** (instantly zeroes out balance with automatic journal entry).
-  - **Partial Settlement** with custom notes and payment methods.
+```
+ ┌──────────────────────────────────────────────────────────┐
+ │  🟢 YOU WILL GET: ₹14,500       🔴 YOU WILL GIVE: ₹3,200 │
+ │  ⚖️ NET BALANCE:  +₹11,300                               │
+ └──────────────────────────────────────────────────────────┘
+```
+
+- **Person Ledger View**: Complete transaction timeline per individual.
+- **1-Tap Full Settlement**: Instantly zeroes out balances with an automatic balancing journal entry.
+- **Partial Settlements**: Log repayments with timestamps, payment modes, and notes.
 
 ---
 
@@ -288,6 +320,10 @@ Validated against real-world SMS alerts in our benchmark test suite ([`test/broa
 
 ```
 ExpenseTracker/
+├── docs/
+│   └── images/                          # High-resolution UI & banner graphics
+│       ├── hero_banner.jpg              # 3D dark-mode hero banner
+│       └── features_preview.jpg         # Features & Khatabook showcase
 ├── android/                             # Android native platform project
 │   └── app/src/main/
 │       ├── AndroidManifest.xml          # READ_SMS & FileProvider declarations
@@ -386,7 +422,7 @@ SpendTrace is designed around the fundamental principle that **your personal fin
 
 ---
 
-## 🤝 Feedback & Community
+## 🤝 Feedback & Connect
 
 Have ideas for new features, found an unhandled SMS format, or want to contribute?
 
@@ -396,6 +432,8 @@ Have ideas for new features, found an unhandled SMS format, or want to contribut
 
 ---
 
-## 📄 License
+<div align="center">
 
-This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
+Made with ❤️ and Flutter • Licensed under the [MIT License](LICENSE)
+
+</div>
