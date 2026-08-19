@@ -97,34 +97,41 @@ class SmsParserService {
   // ─────────────────────────────────────────────────────────────────────────
 
   static final _amountRe = RegExp(
-    r'(?:Rs\.?|INR|₹|loaded with|debited by|credited by)\s*([\d,]+(?:\.\d{1,2})?)',
+    r'(?:Rs\.?|INR|₹|USD|EUR|GBP|loaded with|debited by|debited for|credited by|credited with|spent|paid|payment of)\s*([A-Za-z]{0,3}\s*[\d,]+(?:\.\d{1,2})?)',
+    caseSensitive: false,
+  );
+
+  static final _strictAmountRe = RegExp(
+    r'(?:Rs\.?|INR|₹|USD|EUR|GBP)\s*([\d,]+(?:\.\d{1,2})?)'
+    r'|(?:loaded with|debited by|debited for|credited by|credited with)\s*(?:Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
     caseSensitive: false,
   );
 
   static final _hasAmountRe = RegExp(
-    r'(?:Rs\.?|INR|₹|loaded with|debited by|credited by)\s*[\d,]+',
+    r'(?:Rs\.?|INR|₹|USD|loaded with|debited by|debited for|credited by|credited with)\s*[\d,]+'
+    r'|(?:spent|paid|withdrawn|transferred)\s+(?:Rs\.?|INR|₹)?\s*[\d,]+',
     caseSensitive: false,
   );
 
   static final _completedDebitRe = RegExp(
-    r'\b(?:has been debited|is debited|was debited|debited from|debited to|'
-    r'spent on|spent at|spent using|paid at|payment (?:of|done|made|successful)|'
+    r'\b(?:has been debited|is debited|was debited|debited from|debited to|debited for|'
+    r'spent on|spent at|spent using|paid at|paid to|payment (?:of|done|made|successful)|'
     r'purchase of|purchase at|charged to|auto-debited|auto debit|emi deducted|'
     r'withdrawn from|cash withdrawal|cash removed|emi of|emi debited|'
-    r'autopay deducted|standing instruction|si deducted|Dr\. from|Dr from|Dr\.)\b',
+    r'autopay deducted|standing instruction|si deducted|Dr\. from|Dr from|Dr\.|used for a transaction)\b',
     caseSensitive: false,
   );
 
   static final _completedCreditRe = RegExp(
     r'\b(?:has been credited|is credited|was credited|credited to your|credited to a\/c|'
-    r'credited to acct|credited with|received from|transferred to your|'
-    r'refund credited|refund of|salary credited|neft credited|imps credited|'
+    r'credited to acct|credited with|received from|received in your|transferred to your|'
+    r'refund credited|refund of|salary credited|salary of|neft credited|imps credited|'
     r'upi credited|money received|amount received|Cr\. to|Cr to|Cr\.)\b',
     caseSensitive: false,
   );
 
   static final _debitVerbRe = RegExp(
-    r'\b(?:debited|debit|spent|paid|withdrawn|purchase|deducted|charged|payment of|sent|transferred out|cash withdrawal|used at|paid to|sent to|Dr\.|Dr|loaded with|autopay|debited for)\b',
+    r'\b(?:debited|debit|spent|paid|withdrawn|purchase|deducted|charged|payment of|sent|transferred out|cash withdrawal|used at|paid to|sent to|Dr\.|Dr|loaded with|autopay|debited for|debited by)\b',
     caseSensitive: false,
   );
 
@@ -134,8 +141,10 @@ class SmsParserService {
   );
 
   static final _accountRe = RegExp(
-    r'(?:A\/C|A\/c|Ac|acct|account(?:\s+no\.?)?(?:\s+ending)?|(?:debit|credit)\s+card|card(?:\s+ending|\s+no\.?)?)[:\s]*(?:[Xx•\*\.\-]{0,10})(\d{3,4})'
-    r'|(?:(?:••|\*{2,4}|XX+))(\d{3,4})',
+    r'(?:(?:A\/C|A\/c|Ac|acct|account|card|credit\s+card|debit\s+card)(?:\s+no\.?|\s+num|\s+number)?(?:\s+(?:ending|ending\s+in|ending\s+with|no\.?|is))?[:\s]*(?:[Xx•\*\.\-]{0,12}|\.{2,6}))(\d{3,4})\b'
+    r'|(?:(?:••+|\*{2,4}|XX+|\.{3,}))\s*(\d{3,4})\b'
+    r'|(?:(?:ending|ending\s+in|ending\s+with)\s+(?:card\s+|a\/c\s+)?(?:[Xx•\*\.\-]{0,10}))(\d{3,4})\b'
+    r'|(?:A\/c\s+)(\d{3,4})\b',
     caseSensitive: false,
   );
 
@@ -144,7 +153,7 @@ class SmsParserService {
   );
 
   static final _refIdExtractorRe = RegExp(
-    r'(?:Ref(?:\s*No\.?|erence)?[:\s\.]*|UPI\s*Ref(?:\s*No\.?)?[:\s\.]*|UTR\s*[:\s]*|Txn(?:\s*ID|\s*No\.?)?[:\s]*|Auth(?:\s*Code)?[:\s]*|RRN\s*[:\s]*|to:UPI\/|thru\s+UPI\/|UPI\/)\s*([0-9A-Za-z]{4,25})',
+    r'(?:Ref(?:\s*No\.?|erence)?[:\s\.]*|UPI\s*Ref(?:\s*No\.?)?[:\s\.]*|UTR\s*[:\s]*|Txn(?:\s*ID|\s*No\.?|#)?[:\s]*|Auth(?:\s*Code)?[:\s]*|RRN\s*[:\s]*|to:UPI\/|thru\s+UPI\/|UPI\/)\s*([0-9A-Za-z]{4,25})',
     caseSensitive: false,
   );
 
@@ -158,7 +167,7 @@ class SmsParserService {
   );
 
   static final _avlBalRe = RegExp(
-    r'(?:AvlBal|Avlbl Amt|Avlbal Amt|Available balance|Total Bal|Avl Bal|Available Balance|Bal|Available Balance Rs\.?|Net Bal|Closing Bal|Avl\.?Bal|Avl bal|lien amount)[:\s]*(?:is\s*)?(?:Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
+    r'(?:AvlBal|Avlbl Amt|Avlbal Amt|Available balance|Total Bal|Avl Bal|Available Balance|Bal|Available Balance Rs\.?|Net Bal|Closing Bal|Avl\.?Bal|Avl bal|Avail Bal|Avail Bal Rs|lien amount)[:\s]*(?:is\s*)?(?:Rs\.?|INR|₹)?\s*([\d,]+(?:\.\d{1,2})?)',
     caseSensitive: false,
   );
 
@@ -188,7 +197,6 @@ class SmsParserService {
     r'pre-approved|pre\s+approved|you\s+(?:are\s+)?(?:pre-)?approved|'
     r'loan\s+(?:offer|approved|eligible)|'
     r'upgrade\s+(?:now|your|to)|'
-    r'congratulations?|congrats\b|winner|won\b|prize|lucky|'
     r'rummy|poker|fantasy|dream11|ludo|cricket\s+league|'
     r'click\s+(?:here|now|to)|tap\s+(?:here|to)|'
     r'download\s+(?:now|app|the)|install\s+(?:app|now)|'
@@ -218,50 +226,8 @@ class SmsParserService {
     caseSensitive: false,
   );
 
-  // Preposition Delimiters (ordered by specificity)
-  static final _grammarPrepositions = [
-    RegExp(r'\bCr\.\s+to\b', caseSensitive: false),
-    RegExp(r'\bcredited\s+to\b', caseSensitive: false),
-    RegExp(r'\bby\s+(?=[A-Za-z])', caseSensitive: false),
-    RegExp(r'\bDr\.\s+to\b', caseSensitive: false),
-    RegExp(r'\bdebited\s+to\b', caseSensitive: false),
-    RegExp(r'\btransferred\s+to\b', caseSensitive: false),
-    RegExp(r'\btransfer\s+to\b', caseSensitive: false),
-    RegExp(r'\btrf\s+to\b', caseSensitive: false),
-    RegExp(r'\bpaid\s+to\b', caseSensitive: false),
-    RegExp(r'\bspent\s+on\b', caseSensitive: false),
-    RegExp(r'\bspent\s+at\b', caseSensitive: false),
-    RegExp(r'\binfo:\s*', caseSensitive: false),
-    RegExp(r'\bVPA\s+', caseSensitive: false),
-    RegExp(r'to:UPI\/', caseSensitive: false),
-    RegExp(r'thru\s+UPI\/', caseSensitive: false),
-    RegExp(r'\bat\s+', caseSensitive: false),
-    RegExp(r'\bto\s+', caseSensitive: false),
-    RegExp(r'\bfrom\s+', caseSensitive: false),
-  ];
-
-  static final _grammarTerminators = [
-    RegExp(r'\s+Ref(?:\s*No\.?|:|\s*:)', caseSensitive: false),
-    RegExp(r'\s+UPI\s+Ref', caseSensitive: false),
-    RegExp(r'\s+RRN', caseSensitive: false),
-    RegExp(r'\s+UTR', caseSensitive: false),
-    RegExp(r'\s+AvlBal', caseSensitive: false),
-    RegExp(r'\s+Total\s+Bal', caseSensitive: false),
-    RegExp(r'\s+Avl\s+Bal', caseSensitive: false),
-    RegExp(r'\s+Bal(?:ance)?', caseSensitive: false),
-    RegExp(r'\s+Not\s+you\?', caseSensitive: false),
-    RegExp(r'\s+Txn\s+ID', caseSensitive: false),
-    RegExp(r'\s+on\s+\d{1,2}[-/]\d{1,2}', caseSensitive: false),
-    RegExp(r'\s+on\s+\d{1,2}\s+[A-Za-z]{3}', caseSensitive: false),
-    RegExp(r'\s+Call\s+1800', caseSensitive: false),
-    RegExp(r'\s+using\s+', caseSensitive: false),
-    RegExp(r'\s+via\s+', caseSensitive: false),
-    RegExp(r'\s+a\/c\b', caseSensitive: false),
-    RegExp(r'\.$'),
-  ];
-
   static final _invalidMerchantRe = RegExp(
-    r'^(?:[\d,\.]+|Rs\.?|INR|₹|UPI|VPA|POS|ECOM|DEBIT|CREDIT|ATM|CARD|NULL|NA|N\/A|NIL|IMPS|NEFT|RTGS|REF|TXN|DR|CR|ACH|SI|YOU|CUSTOMER|USER|CALL|BANK|BOB|SBI|HDFC|ICICI|AXIS|BOBSMS|SBIBNK)$',
+    r'^(?:[\d,\.]+|Rs\.?|INR|₹|USD|UPI|VPA|POS|ECOM|DEBIT|CREDIT|ATM|CARD|NULL|NA|N\/A|NIL|IMPS|NEFT|RTGS|REF|TXN|DR|CR|ACH|SI|YOU|CUSTOMER|USER|CALL|BANK|BOB|SBI|HDFC|ICICI|AXIS|BOBSMS|SBIBNK|YOUR|ACCOUNT|ENDING|LINKED|VIA|USING|TRANSFER|TRANSFERRED|SUCCESSFUL|PAYMENT|INFO)$',
     caseSensitive: false,
   );
 
@@ -320,7 +286,8 @@ class SmsParserService {
     final needsReview = merchant == null ||
         merchant.trim().isEmpty ||
         merchant.toLowerCase() == 'other expense' ||
-        merchant.toLowerCase() == 'bank transfer';
+        merchant.toLowerCase() == 'bank transfer / upi' ||
+        merchant.toLowerCase() == 'inward transfer';
 
     return ParsedSmsResult(
       amount: amount,
@@ -399,12 +366,24 @@ class SmsParserService {
     if (sender != null && _phoneSenderRe.hasMatch(sender.trim())) return false;
     if (_declinedRe.hasMatch(body)) return false;
     if (_promoCreditOrMandateRe.hasMatch(body)) return false;
-
-    // Reject explicit promos and conditional marketing
-    if (_conditionalAmountRe.hasMatch(body)) return false;
-    if (_promoTriggerRe.hasMatch(body)) return false;
-    if (_futureCreditRe.hasMatch(body)) return false;
     if (_billStatementRe.hasMatch(body)) return false;
+    if (_conditionalAmountRe.hasMatch(body)) return false;
+
+    final hasCompletedDebit = _completedDebitRe.hasMatch(body);
+    final hasCompletedCredit = _completedCreditRe.hasMatch(body);
+    final hasAccountOrRef = _accountRe.hasMatch(body) || _accountFallbackRe.hasMatch(body) || _refIdExtractorRe.hasMatch(body) || _avlBalRe.hasMatch(body);
+
+    // If future credit phrasing exists and there is NO completed action, reject it
+    if (_futureCreditRe.hasMatch(body) && !hasCompletedDebit && !hasCompletedCredit) {
+      return false;
+    }
+
+    // If promo triggers exist but we have solid proof of a completed transaction on an account, keep it
+    if (_promoTriggerRe.hasMatch(body)) {
+      if (!((hasCompletedDebit || hasCompletedCredit) && hasAccountOrRef)) {
+        return false;
+      }
+    }
 
     final isOfficialSender = sender != null && _financialSenderRe.hasMatch(sender.trim());
 
@@ -430,32 +409,53 @@ class SmsParserService {
   }
 
   double? extractAmount(String body) {
+    // 1. Try strict amount regex first
+    final strictMatch = _strictAmountRe.firstMatch(body);
+    if (strictMatch != null) {
+      final raw = (strictMatch.group(1) ?? strictMatch.group(2))!.replaceAll(',', '');
+      final val = double.tryParse(raw);
+      if (val != null && val > 0) return val;
+    }
+
+    // 2. Fallback to general amount regex
     final match = _amountRe.firstMatch(body);
     if (match == null) return null;
-    final raw = match.group(1)!.replaceAll(',', '');
+    var raw = match.group(1)!.replaceAll(',', '').replaceAll(RegExp(r'^[A-Za-z\s]+'), '');
     return double.tryParse(raw);
   }
 
   String extractType(String body) {
-    if (body.contains('Dr.') || body.contains('Dr from') || body.contains('debited') || body.contains('spent') || body.contains('withdrawn') || body.contains('loaded with')) {
-      if (body.contains('Credited to') || body.contains('credited with') || (body.contains('Cr. to') && !body.contains('Dr.'))) {
+    final hasUserDebit = _debitVerbRe.hasMatch(body) || _completedDebitRe.hasMatch(body);
+    final hasUserCredit = _creditVerbRe.hasMatch(body) || _completedCreditRe.hasMatch(body);
+
+    if (hasUserDebit && hasUserCredit) {
+      // Classic Indian SMS pattern: "A/C XX1234 debited ... and credited to VPA xyz" -> user was debited
+      if (RegExp(r'\b(?:debited|spent|paid|withdrawn|dr\.|loaded)\b.*?\b(?:credited\s+to|cr\.\s+to|transfer\s+to)\b', caseSensitive: false).hasMatch(body)) {
+        return 'debit';
+      }
+      // "credited ... from" -> user was credited
+      if (RegExp(r'\b(?:credited|received|cr\.)\b.*?\b(?:from|by)\b', caseSensitive: false).hasMatch(body)) {
         return 'credit';
       }
-      return 'debit';
+      final debitPos = RegExp(r'\b(?:debited|spent|paid|withdrawn|dr\.)\b', caseSensitive: false).firstMatch(body)?.start ?? 999999;
+      final creditPos = RegExp(r'\b(?:credited|received|cr\.)\b', caseSensitive: false).firstMatch(body)?.start ?? 999999;
+      return debitPos <= creditPos ? 'debit' : 'credit';
     }
-    if (body.contains('Credited') || body.contains('credited') || body.contains('Cr. to') || body.contains('refund') || body.contains('salary')) {
-      return 'credit';
-    }
-    final debitScore = _debitVerbRe.allMatches(body).length;
-    final creditScore = _creditVerbRe.allMatches(body).length;
-    if (creditScore > debitScore) return 'credit';
+
+    if (hasUserDebit) return 'debit';
+    if (hasUserCredit) return 'credit';
     return 'debit';
   }
 
   String? extractAccount(String body) {
     final match = _accountRe.firstMatch(body);
     if (match != null) {
-      return match.group(1) ?? match.group(2);
+      for (int i = 1; i <= match.groupCount; i++) {
+        final g = match.group(i);
+        if (g != null && g.isNotEmpty && g.length >= 3 && g.length <= 4) {
+          return g;
+        }
+      }
     }
     final fb = _accountFallbackRe.firstMatch(body);
     return fb?.group(1);
@@ -468,7 +468,7 @@ class SmsParserService {
   String? extractMerchant(String body, {String? sender}) {
     final lowerBody = body.toLowerCase();
 
-    // Specific well-known entity checks
+    // 1. Specific well-known entity checks
     if (lowerBody.contains('mumbai metro') || lowerBody.contains('metro-3') || lowerBody.contains('ncmc')) {
       return 'Mumbai Metro Card';
     }
@@ -492,45 +492,79 @@ class SmsParserService {
       return 'Indian Railway (UTS)';
     }
 
-    // NEFT / IMPS specific extraction
-    if (lowerBody.contains('thru neft') || lowerBody.contains('neft utr')) {
-      final byMatch = RegExp(r'\bby\s+([A-Za-z0-9 .&\-]{2,40}?)(?:\s*(?:\.|\,|\;|\bTotal\b|\bAvlBal\b|\bAvlbl\b))', caseSensitive: false).firstMatch(body);
+    // 2. UPI Info / P2M / P2P structured tags
+    // e.g. Info: UPI/P2M/123456789012/SWIGGY or UPI/123456789012/CHAI POINT or through UPI/123456789012/CHAI POINT
+    final upiInfoMatch = RegExp(
+      r'(?:Info:\s*|through\s+|thru\s+|for\s+)?UPI\/(?:P2M\/|P2P\/)?(?:[0-9A-Za-z]+\/)?([A-Za-z0-9 .&\-_@]+?)(?:\s*(?:\.|\,|\;|\bTotal\b|\bAvlBal\b|\bAvlbl\b|\bAvl\s+Bal\b|\bBal\b|\/|\n|$))',
+      caseSensitive: false,
+    ).firstMatch(body);
+
+    if (upiInfoMatch != null) {
+      final rawTag = upiInfoMatch.group(1)?.trim();
+      if (rawTag != null && rawTag.isNotEmpty && !_invalidMerchantRe.hasMatch(rawTag)) {
+        final cleaned = rawTag.contains('@') ? _cleanVpaMerchant(rawTag) : _cleanMerchant(rawTag);
+        if (cleaned.isNotEmpty && !_invalidMerchantRe.hasMatch(cleaned)) {
+          return cleaned;
+        }
+      }
+    }
+
+    // 3. NEFT / IMPS specific extraction
+    if (lowerBody.contains('thru neft') || lowerBody.contains('neft utr') || lowerBody.contains('by neft') || lowerBody.contains('by imps')) {
+      final byMatch = RegExp(
+        r'\bby\s+([A-Za-z0-9 .&\-]{2,40}?)(?:\s*(?:[\.,;\/\n]|\bTotal\b|\bAvlBal\b|\bAvlbl\b|\bAvl\s+Bal\b|\bBal\b|$))',
+        caseSensitive: false,
+      ).firstMatch(body);
       if (byMatch != null) {
         final raw = byMatch.group(1)?.trim();
-        if (raw != null && raw.isNotEmpty) {
+        if (raw != null && raw.isNotEmpty && !_invalidMerchantRe.hasMatch(raw)) {
           return _cleanMerchant(raw);
         }
       }
     }
 
-    // Positional Grammar Slot Filling: Find string between Preposition and Terminator
-    for (final prepRe in _grammarPrepositions) {
-      final prepMatch = prepRe.firstMatch(body);
-      if (prepMatch != null) {
-        final startPos = prepMatch.end;
-        final remainder = body.substring(startPos);
+    // 4. Multi-Preposition Targeted Extraction
+    final targetedPatterns = [
+      // "at STORE" e.g. "at ZARA MUMBAI", "at RELIANCE RETAIL", "at CHAI POINT"
+      RegExp(r"\bat\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|via\s+|using\s+|from\s+|with\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
+      // "to VPA" or "towards VPA"
+      RegExp(r"\b(?:to\s+VPA|towards\s+VPA|Cr\.\s+to|credited\s+to\s+VPA)\s+([A-Za-z0-9.\-_@]+)", caseSensitive: false),
+      // "transfer to" / "transferred to"
+      RegExp(r"\b(?:transfer\s+to|transferred\s+to|trf\s+to)\s+([A-Za-z0-9.\-_@]+)", caseSensitive: false),
+      // "towards STORE"
+      RegExp(r"\btowards\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|via\s+|using\s+|from\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
+      // "paid to STORE" / "payment to STORE" / "sent to STORE"
+      RegExp(r"\b(?:paid\s+to|payment\s+to|payment\s+of\s+Rs\.?\s*[\d,.]+\s+to|sent\s+to)\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|using\s+|via\s+|from\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
+      // "to STORE" (general)
+      RegExp(r"\bto\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|using\s+|via\s+|from\s+|with\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
+      // "from SENDER" (for credits)
+      RegExp(r"\bfrom\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|using\s+|via\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
+      // "spent on STORE"
+      RegExp(r"\bspent\s+on\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|using\s+|via\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
+    ];
 
-        int closestTermPos = remainder.length;
-        for (final termRe in _grammarTerminators) {
-          final termMatch = termRe.firstMatch(remainder);
-          if (termMatch != null && termMatch.start < closestTermPos) {
-            closestTermPos = termMatch.start;
+    for (final pattern in targetedPatterns) {
+      final match = pattern.firstMatch(body);
+      if (match != null) {
+        var candidate = match.group(1)?.trim();
+        if (candidate != null && candidate.isNotEmpty) {
+          candidate = candidate.replaceAll(RegExp(r'[\.\-_@,;:|/]+$'), '').replaceAll(RegExp(r'^[\.\-_@,;:|/]+'), '').trim();
+          
+          // Skip invalid candidate that is just account or card mention
+          final isCardOrAccount = RegExp(r'^(?:your\s+)?(?:sbi|hdfc|icici|axis|kotak|bank)?\s*(?:credit\s+card|debit\s+card|card|a\/c|account)', caseSensitive: false).hasMatch(candidate);
+          final isAmount = RegExp(r'^(?:Rs\.?|INR|₹)?\s*[\d,.]+$', caseSensitive: false).hasMatch(candidate);
+
+          if (!isCardOrAccount && !isAmount && candidate.length > 1 && !_invalidMerchantRe.hasMatch(candidate)) {
+            if (candidate.contains('@') || candidate.startsWith('paytmqr') || candidate.startsWith('q')) {
+              return _cleanVpaMerchant(candidate);
+            }
+            return _cleanMerchant(candidate);
           }
-        }
-
-        var candidate = remainder.substring(0, closestTermPos).trim();
-        candidate = candidate.replaceAll(RegExp(r'[\.\-_@,;:|/]+$'), '').replaceAll(RegExp(r'^[\.\-_@,;:|/]+'), '').trim();
-
-        if (candidate.isNotEmpty && candidate.length > 1 && !_invalidMerchantRe.hasMatch(candidate)) {
-          if (candidate.contains('@') || candidate.startsWith('paytmqr') || candidate.startsWith('q')) {
-            return _cleanVpaMerchant(candidate);
-          }
-          return _cleanMerchant(candidate);
         }
       }
     }
 
-    // Bank-specific credit context fallbacks
+    // 5. Bank-specific credit context fallbacks
     if (lowerBody.contains('credited with inr') && lowerBody.contains('bob upi user')) {
       return 'UPI Inward Credit';
     }
@@ -538,7 +572,7 @@ class SmsParserService {
       return 'NEFT Inward Credit';
     }
 
-    // Sender-based fallback
+    // 6. Sender-based fallback
     if (sender != null) {
       final upSender = sender.toUpperCase();
       if (upSender.contains('SWIGGY')) return 'Swiggy';
@@ -550,8 +584,9 @@ class SmsParserService {
       if (upSender.contains('MYNTRA')) return 'Myntra';
       if (upSender.contains('AJIO')) return 'AJIO';
       if (upSender.contains('UBER')) return 'Uber';
-      if (upSender.contains('OLA')) return 'Ola';
-      if (upSender.contains('CRED')) return 'CRED';
+      if (upSender.contains('OLA') && !upSender.contains('POLAR')) return 'Ola Cabs';
+      // Only match CRED if sender is explicitly CRED and not credit cards like SBICRD / HDFCCRD
+      if (upSender.contains('CRED') && !upSender.contains('CRD')) return 'CRED';
     }
 
     return extractType(body) == 'credit' ? 'Inward Transfer' : 'Bank Transfer / UPI';
@@ -572,23 +607,23 @@ class SmsParserService {
 
     final lower = cleaned.toLowerCase();
 
-    // Fast mappings
-    if (lower.contains('blinkit')) return 'Blinkit';
-    if (lower.contains('swiggy')) return 'Swiggy';
-    if (lower.contains('zomato')) return 'Zomato';
-    if (lower.contains('zepto')) return 'Zepto';
-    if (lower.contains('bigbasket') || lower.contains('innovativeretail')) return 'BigBasket';
-    if (lower.contains('airbnb')) return 'Airbnb Homestays';
-    if (lower.contains('uber')) return 'Uber';
-    if (lower.contains('ola') && !lower.contains('bolaare')) return 'Ola Cabs';
-    if (lower.contains('rapido') || lower.contains('@rapl')) return 'Rapido';
-    if (lower.contains('amazon') || lower.contains('amzn')) return 'Amazon';
-    if (lower.contains('flipkart')) return 'Flipkart';
-    if (lower.contains('myntra')) return 'Myntra';
-    if (lower.contains('ajio')) return 'AJIO';
-    if (lower.contains('cred')) return 'CRED';
-    if (lower.contains('groww')) return 'Groww Invest';
-    if (lower.contains('zerodha')) return 'Zerodha';
+    // Fast mappings with whole-word or exact checks
+    if (RegExp(r'\bblinkit\b', caseSensitive: false).hasMatch(lower)) return 'Blinkit';
+    if (RegExp(r'\bswiggy\b', caseSensitive: false).hasMatch(lower)) return 'Swiggy';
+    if (RegExp(r'\bzomato\b', caseSensitive: false).hasMatch(lower)) return 'Zomato';
+    if (RegExp(r'\bzepto\b', caseSensitive: false).hasMatch(lower)) return 'Zepto';
+    if (RegExp(r'\b(?:bigbasket|innovativeretail)\b', caseSensitive: false).hasMatch(lower)) return 'BigBasket';
+    if (RegExp(r'\bairbnb\b', caseSensitive: false).hasMatch(lower)) return 'Airbnb Homestays';
+    if (RegExp(r'\buber\b', caseSensitive: false).hasMatch(lower)) return 'Uber';
+    if (RegExp(r'\b(?:ola|ola\s+cabs)\b', caseSensitive: false).hasMatch(lower) && !lower.contains('bolaare')) return 'Ola Cabs';
+    if (RegExp(r'\brapido\b', caseSensitive: false).hasMatch(lower) || lower.contains('@rapl')) return 'Rapido';
+    if (RegExp(r'\b(?:amazon|amzn)\b', caseSensitive: false).hasMatch(lower)) return 'Amazon';
+    if (RegExp(r'\bflipkart\b', caseSensitive: false).hasMatch(lower)) return 'Flipkart';
+    if (RegExp(r'\bmyntra\b', caseSensitive: false).hasMatch(lower)) return 'Myntra';
+    if (RegExp(r'\bajio\b', caseSensitive: false).hasMatch(lower)) return 'AJIO';
+    if (RegExp(r'\bcred\b', caseSensitive: false).hasMatch(lower) && !lower.contains('credit') && !lower.contains('card')) return 'CRED';
+    if (RegExp(r'\bgroww\b', caseSensitive: false).hasMatch(lower)) return 'Groww Invest';
+    if (RegExp(r'\bzerodha\b', caseSensitive: false).hasMatch(lower)) return 'Zerodha';
 
     // Capitalize words
     if (cleaned.length >= 3) {
@@ -675,12 +710,17 @@ class SmsParserService {
   // 7. DATE & TIMESTAMP PARSER
   // ─────────────────────────────────────────────────────────────────────────
 
-  static final _timeRe = RegExp(r'\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b');
+  static final _timeRe = RegExp(r'\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:(AM|PM))?\b', caseSensitive: false);
   static final _dateDmyRe = RegExp(r'\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b');
   static final _dateMonthRe = RegExp(
-    r'\b(\d{1,2})[\s\-]'
+    r'\b(\d{1,2})[\s\-]?'
     r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
-    r'[\s\-](\d{2,4})\b',
+    r'[\s\-]?(\d{2,4})\b',
+    caseSensitive: false,
+  );
+  static final _monthFirstRe = RegExp(
+    r'\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+    r'[\s\-](\d{1,2})[\s\-](\d{2,4})\b',
     caseSensitive: false,
   );
 
@@ -691,6 +731,11 @@ class SmsParserService {
       hour = int.tryParse(timeMatch.group(1)!);
       minute = int.tryParse(timeMatch.group(2)!);
       second = int.tryParse(timeMatch.group(3) ?? '0');
+      final ampm = timeMatch.group(4)?.toUpperCase();
+      if (ampm != null && hour != null) {
+        if (ampm == 'PM' && hour < 12) hour += 12;
+        if (ampm == 'AM' && hour == 12) hour = 0;
+      }
       if (hour != null && (hour > 23 || hour < 0)) hour = null;
       if (minute != null && (minute > 59 || minute < 0)) minute = null;
     }
@@ -700,6 +745,17 @@ class SmsParserService {
       final day = int.tryParse(mMatch.group(1)!);
       final month = _monthFromAbbr(mMatch.group(2)!);
       final yearRaw = int.tryParse(mMatch.group(3)!) ?? DateTime.now().year;
+      final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
+      if (day != null && month != null) {
+        return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
+      }
+    }
+
+    final mfMatch = _monthFirstRe.firstMatch(body);
+    if (mfMatch != null) {
+      final month = _monthFromAbbr(mfMatch.group(1)!);
+      final day = int.tryParse(mfMatch.group(2)!);
+      final yearRaw = int.tryParse(mfMatch.group(3)!) ?? DateTime.now().year;
       final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
       if (day != null && month != null) {
         return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
@@ -764,12 +820,12 @@ class SmsParserService {
       if (invCat != null) return invCat.id;
     }
 
-    if (haystack.contains('zomato') || haystack.contains('swiggy') || haystack.contains('mcdonald') || haystack.contains('domino') || haystack.contains('kfc') || haystack.contains('burger') || haystack.contains('pizza')) {
+    if (haystack.contains('zomato') || haystack.contains('swiggy') || haystack.contains('mcdonald') || haystack.contains('domino') || haystack.contains('kfc') || haystack.contains('burger') || haystack.contains('pizza') || haystack.contains('chai point') || haystack.contains('tea stall') || haystack.contains('starbucks')) {
       final foodCat = _findCategoryByName(categories, 'Food & Dining');
       if (foodCat != null) return foodCat.id;
     }
 
-    if (haystack.contains('blinkit') || haystack.contains('zepto') || haystack.contains('bigbasket') || haystack.contains('grocery') || haystack.contains('supermarket')) {
+    if (haystack.contains('blinkit') || haystack.contains('zepto') || haystack.contains('bigbasket') || haystack.contains('grocery') || haystack.contains('supermarket') || haystack.contains('kirana')) {
       final grocCat = _findCategoryByName(categories, 'Quick Commerce & Groceries') ?? _findCategoryByName(categories, 'Groceries & Daily Essentials');
       if (grocCat != null) return grocCat.id;
     }
@@ -779,7 +835,7 @@ class SmsParserService {
       if (travelCat != null) return travelCat.id;
     }
 
-    if (haystack.contains('amazon') || haystack.contains('flipkart') || haystack.contains('myntra') || haystack.contains('ajio') || haystack.contains('meesho') || haystack.contains('shopping') || haystack.contains('h&m') || haystack.contains('zara')) {
+    if (haystack.contains('amazon') || haystack.contains('flipkart') || haystack.contains('myntra') || haystack.contains('ajio') || haystack.contains('meesho') || haystack.contains('shopping') || haystack.contains('h&m') || haystack.contains('zara') || haystack.contains('reliance retail')) {
       final shopCat = _findCategoryByName(categories, 'Shopping & E-Commerce');
       if (shopCat != null) return shopCat.id;
     }
