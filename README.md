@@ -4,14 +4,21 @@
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Offline-blueviolet?style=for-the-badge&logo=shield&logoColor=white)](#-privacy--security-first)
+[![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/vishesh-sanghvi/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](#-license)
 
 **SpendTrace** is a modern, privacy-first, offline-first personal finance and debt tracker for Android built with Flutter. It automatically tracks your expenses and income by analyzing transactional SMS notifications directly on your device using a multi-stage **Rule-Based NLP & Positional Grammar Parsing Engine** — with **zero cloud dependencies** and **zero data leaving your phone**.
+
+> [!TIP]
+> ### 📲 Want to Test the App?
+> You can build/download the APK to test SpendTrace on your Android device! If you test the app and have feedback, spot parsing edge cases, or want specific features/changes added, **please DM me directly on LinkedIn**:  
+> 👉 **[linkedin.com/in/vishesh-sanghvi](https://www.linkedin.com/in/vishesh-sanghvi/)**
 
 ---
 
 ## 📑 Table of Contents
 
+- [📲 Download & Test Feedback](#-download--test-feedback)
 - [✨ Key Features](#-key-features)
 - [🧠 Deep Dive: SMS Parsing Architecture & Techniques](#-deep-dive-sms-parsing-architecture--techniques)
   - [Why On-Device Deterministic Grammar over Cloud LLMs?](#why-on-device-deterministic-grammar-over-cloud-llms)
@@ -32,6 +39,20 @@
 - [🚀 Getting Started](#-getting-started)
 - [🧪 Running Tests](#-running-tests)
 - [🔒 Privacy & Security First](#-privacy--security-first)
+- [🤝 Feedback & Connect](#-feedback--connect)
+
+---
+
+## 📲 Download & Test Feedback
+
+We encourage anyone interested to test the application with their real-world SMS notifications!
+
+1. Build or download the APK for your Android device (`flutter build apk --release`).
+2. Run SpendTrace and grant the `READ_SMS` permission.
+3. Check out the automated transaction extraction, Khatabook ledger, and spending insights.
+4. **Found a bug, want to suggest improvements, or have unique bank SMS formats you'd like supported?**  
+   Reach out directly and send your suggestions or feedback via LinkedIn:  
+   📫 **[Vishesh Sanghvi on LinkedIn](https://www.linkedin.com/in/vishesh-sanghvi/)**
 
 ---
 
@@ -411,6 +432,17 @@ SpendTrace is designed around the core principle that **your personal financial 
 
 ---
 
+## 🤝 Feedback & Connect
+
+Have ideas for new features, found an unhandled bank SMS format, or want to contribute?
+
+- 💬 **Direct Message on LinkedIn**: [Vishesh Sanghvi](https://www.linkedin.com/in/vishesh-sanghvi/)
+- 🐞 **Report Issues**: Open an issue on GitHub describing the format of the SMS (with personal details masked).
+- ⭐ If you find this project useful, don't forget to give it a star!
+
+---
+
 ## 📄 License
 
 This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) file for details.
+
