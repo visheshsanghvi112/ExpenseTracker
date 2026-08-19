@@ -15,10 +15,20 @@ class TransactionDao {
   // ─────────────────────────────────────────────
 
   /// Insert a single transaction. Returns the new row id.
-  /// Returns -1 if a duplicate sms_hash already exists.
+  /// Returns -1 if a duplicate sms_hash or raw_sms already exists.
   Future<int> insert(TransactionModel tx) async {
     final db = await _db;
     try {
+      if (tx.rawSms != null && tx.rawSms!.trim().isNotEmpty) {
+        final existing = await db.query(
+          DatabaseHelper.tTransactions,
+          columns: ['id'],
+          where: 'raw_sms = ? OR (sms_hash IS NOT NULL AND sms_hash = ?)',
+          whereArgs: [tx.rawSms!.trim(), tx.smsHash ?? ''],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) return -1;
+      }
       return await db.insert(
         DatabaseHelper.tTransactions,
         tx.toMap()..remove('id'),
@@ -29,12 +39,34 @@ class TransactionDao {
     }
   }
 
-  /// Bulk insert — returns count of successfully inserted rows.
+  /// Bulk insert — returns count of successfully inserted rows without creating duplicates.
   Future<int> insertAll(List<TransactionModel> txs) async {
+    if (txs.isEmpty) return 0;
     final db = await _db;
+
+    final existingRows = await db.query(
+      DatabaseHelper.tTransactions,
+      columns: ['sms_hash', 'raw_sms'],
+    );
+    final existingHashes = <String>{};
+    final existingRawSms = <String>{};
+
+    for (final row in existingRows) {
+      final h = row['sms_hash'] as String?;
+      if (h != null && h.isNotEmpty) existingHashes.add(h);
+      final raw = row['raw_sms'] as String?;
+      if (raw != null && raw.isNotEmpty) existingRawSms.add(raw.trim());
+    }
+
     int count = 0;
     final batch = db.batch();
     for (final tx in txs) {
+      if (tx.smsHash != null && existingHashes.contains(tx.smsHash)) continue;
+      if (tx.rawSms != null && existingRawSms.contains(tx.rawSms!.trim())) continue;
+
+      if (tx.smsHash != null) existingHashes.add(tx.smsHash!);
+      if (tx.rawSms != null) existingRawSms.add(tx.rawSms!.trim());
+
       batch.insert(
         DatabaseHelper.tTransactions,
         tx.toMap()..remove('id'),

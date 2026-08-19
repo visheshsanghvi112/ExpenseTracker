@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../core/providers/expense_providers.dart';
 import '../manual_entry/add_transaction_dialog.dart';
 import '../transactions/transaction_review_sheet.dart';
+import '../tools/dev_sms_extractor_screen.dart';
 import '../../widgets/transaction_item_tile.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -15,7 +16,7 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final summary = ref.watch(monthlySummaryProvider);
-    final transactions = ref.watch(transactionsProvider);
+    final transactions = ref.watch(visibleTransactionsProvider);
     final permission = ref.watch(smsPermissionProvider);
     final syncStatus = ref.watch(syncStatusProvider);
     final isPureManual = ref.watch(isPureManualModeProvider);
@@ -113,12 +114,29 @@ class DashboardScreen extends ConsumerWidget {
                       }
                     },
             ),
-          const SizedBox(width: 8),
+          // Dev SMS Extractor Button
+          IconButton(
+            icon: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: const Icon(Icons.code_rounded, color: Color(0xFF2563EB), size: 18),
+            ),
+            tooltip: 'Dev SMS Dataset Extractor',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DevSmsExtractorScreen()),
+            ),
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          if (permission.isGranted) {
+          if (!isPureManual && permission.isGranted) {
             await ref.read(transactionsProvider.notifier).syncSms();
           }
         },
@@ -129,48 +147,88 @@ class DashboardScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Tracking Start Date Banner
-              GestureDetector(
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: trackingStart,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime.now(),
-                    helpText: 'Select Tracking Start Date',
-                  );
-                  if (picked != null) {
-                    ref.read(trackingStartDateProvider.notifier).state = picked;
-                  }
-                },
-                child: Container(
+              // Mode Indicator Banners
+              if (isPureManual)
+                Container(
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                    color: const Color(0xFF0F172A),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF0F172A)),
+                      const Icon(Icons.edit_note_rounded, size: 18, color: Colors.white),
                       const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Tracking from', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
-                          Text(
-                            DateFormat('d MMM yyyy').format(trackingStart),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                          ),
-                        ],
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Pure Manual Mode Active',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+                            ),
+                            Text(
+                              'Showing only manually logged expenses',
+                              style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                            ),
+                          ],
+                        ),
                       ),
-                      const Spacer(),
-                      const Text('Change', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF2563EB))),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => ref.read(isPureManualModeProvider.notifier).state = false,
+                        child: const Text('Switch to SMS', style: TextStyle(color: Color(0xFF60A5FA), fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
                     ],
                   ),
+                )
+              else
+                GestureDetector(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: trackingStart,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now(),
+                      helpText: 'Select Tracking Start Date',
+                    );
+                    if (picked != null) {
+                      ref.read(trackingStartDateProvider.notifier).state = picked;
+                    }
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_month_rounded, size: 16, color: Color(0xFF0F172A)),
+                        const SizedBox(width: 10),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Tracking from', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+                            Text(
+                              DateFormat('d MMM yyyy').format(trackingStart),
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                            ),
+                          ],
+                        ),
+                        const Spacer(),
+                        const Text('Change', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF2563EB))),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
 
               // SMS Permission Alert (hidden in pure manual mode)
               if (!isPureManual && !permission.isGranted)
@@ -750,7 +808,7 @@ class DashboardScreen extends ConsumerWidget {
               if (recentTransactions.isEmpty)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 48),
+                  padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
@@ -764,22 +822,29 @@ class DashboardScreen extends ConsumerWidget {
                           color: Color(0xFFF1F5F9),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.receipt_long_outlined, size: 36, color: Color(0xFF94A3B8)),
+                        child: Icon(
+                          isPureManual ? Icons.edit_note_rounded : Icons.receipt_long_outlined,
+                          size: 36,
+                          color: const Color(0xFF94A3B8),
+                        ),
                       ),
                       const SizedBox(height: 12),
-                      const Text(
-                        'No Transactions Logged Yet',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
+                      Text(
+                        isPureManual ? 'No Manual Entries Yet' : 'No Transactions Logged Yet',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
-                        'Tap below to scan SMS or add an entry manually',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                      Text(
+                        isPureManual
+                            ? 'You are in Pure Manual Mode.\nTap below to log a cash or card expense.'
+                            : 'Tap below to scan SMS or add an entry manually',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                       ),
                       const SizedBox(height: 16),
                       ElevatedButton.icon(
-                        icon: const Icon(Icons.sync_rounded, size: 18),
-                        label: const Text('Scan Full SMS Inbox'),
+                        icon: Icon(isPureManual ? Icons.add_rounded : Icons.sync_rounded, size: 18),
+                        label: Text(isPureManual ? 'Add First Manual Expense' : 'Scan Full SMS Inbox'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0F172A),
                           foregroundColor: Colors.white,
@@ -787,7 +852,18 @@ class DashboardScreen extends ConsumerWidget {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                         ),
-                        onPressed: () => ref.read(transactionsProvider.notifier).syncSms(),
+                        onPressed: () {
+                          if (isPureManual) {
+                            showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: Colors.transparent,
+                              builder: (_) => const AddTransactionBottomSheet(),
+                            );
+                          } else {
+                            ref.read(transactionsProvider.notifier).syncSms();
+                          }
+                        },
                       ),
                     ],
                   ),

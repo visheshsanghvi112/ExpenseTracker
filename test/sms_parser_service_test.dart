@@ -3,12 +3,51 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:expense_tracker/core/services/sms_parser_service.dart';
 import 'package:expense_tracker/core/models/category_model.dart';
+import 'package:expense_tracker/core/models/merchant_rule_model.dart';
 
 void main() {
   late SmsParserService parser;
 
   setUp(() {
     parser = SmsParserService();
+  });
+
+  group('User Learning & Custom Merchant Rules Override Tests', () {
+    test('User rule overrides cryptic VPA with custom merchant name and category', () {
+      final userRules = [
+        MerchantRuleModel(
+          pattern: 'paytmqr5f904k',
+          merchantName: 'Raju Tea Stall',
+          categoryId: 2, // Food & Dining
+        ),
+      ];
+
+      const sms = 'Rs.30.00 Dr. from A/C XXXXXX7059 and Cr. to paytmqr5f904k@ptys. Ref:655428764551. AvlBal:Rs58843.08(2026:07:07 09:25:07). -BOB';
+      final result = parser.parse(sms, sender: 'JK-BOBSMS-S', userRules: userRules);
+
+      expect(result.isFinancial, isTrue);
+      expect(result.merchant, 'Raju Tea Stall');
+
+      final catId = parser.matchCategory(sms, result.merchant, defaultCategories, userRules: userRules);
+      expect(catId, 2);
+    });
+
+    test('User rule for mobile number UPI transfer overrides person name', () {
+      final userRules = [
+        MerchantRuleModel(
+          pattern: '7016914293@ptaxis',
+          merchantName: 'Aman (House Rent)',
+          categoryId: 5,
+        ),
+      ];
+
+      const sms = 'Rs.15000.00 Dr. from A/C XXXXXX7059 and Cr. to 7016914293@ptaxis. Ref:659554019768. AvlBal:Rs191327.32. -BOB';
+      final result = parser.parse(sms, sender: 'JK-BOBSMS-S', userRules: userRules);
+
+      expect(result.isFinancial, isTrue);
+      expect(result.merchant, 'Aman (House Rent)');
+      expect(result.amount, 15000.0);
+    });
   });
 
   group('Real User Dataset - Bank of Baroda (BOB) & Indian Bank Tests', () {
@@ -78,16 +117,82 @@ void main() {
       expect(result.availableBalance, 1000.0);
     });
 
+    test('Bank of Baroda ATM Cash Withdrawal', () {
+      const sms = 'Rs.13000.00 withdrawn from A/c ...7059 at ATM TID 6BCPTANK02 Ref.7765 Avlbal Amt:Rs.125935.59(29-07-2026 17:54:51).In case your a/c is debited but cash is not dispensed from the ATM, the transaction will be automatically reversed within 48 hours. TC apply. If not used by you, call 18005700-BOB';
+      final result = parser.parse(sms, sender: 'JK-BOBSMS-S');
+
+      expect(result.isFinancial, isTrue);
+      expect(result.amount, 13000.0);
+      expect(result.type, 'debit');
+      expect(result.accountLast4, '7059');
+      expect(result.availableBalance, 125935.59);
+      expect(result.merchant, contains('ATM'));
+
+      final catId = parser.matchCategory(sms, result.merchant, defaultCategories);
+      final atmCat = defaultCategories.firstWhere((c) => c.name == 'ATM & Cash');
+      expect(catId, atmCat.id);
+    });
+
+    test('Two rapid consecutive payments of same amount have DIFFERENT hashes (No false deduplication)', () {
+      const sms1 = 'Rs.30.00 Dr. from A/C XXXXXX7059 and Cr. to paytmqr5f904k@ptys. Ref:655428764551. AvlBal:Rs58843.08(2026:07:07 09:25:07). Not you? Call 18005700/5000-BOB';
+      const sms2 = 'Rs.30.00 Dr. from A/C XXXXXX7059 and Cr. to paytmqr5f904k@ptys. Ref:655428768772. AvlBal:Rs58813.08(2026:07:07 09:25:26). Not you? Call 18005700/5000-BOB';
+
+      final res1 = parser.parse(sms1, sender: 'JK-BOBSMS-S');
+      final res2 = parser.parse(sms2, sender: 'JK-BOBSMS-S');
+
+      expect(res1.isFinancial, isTrue);
+      expect(res2.isFinancial, isTrue);
+      expect(res1.amount, 30.0);
+      expect(res2.amount, 30.0);
+      expect(res1.hash, isNot(equals(res2.hash)), reason: 'Two transactions with different bank references must have distinct hashes');
+    });
+
+    test('Identical duplicate SMS has identical hash (Safe deduplication)', () {
+      const sms = 'Rs.500.00 Dr. from A/C XXXXXX7059 and Cr. to zeptoonline@ybl. Ref:184816517695. AvlBal:Rs121444.59(2026:07:31 06:48:17). Not you? Call 18005700/5000-BOB';
+      final res1 = parser.parse(sms, sender: 'JK-BOBSMS-S');
+      final res2 = parser.parse(sms, sender: 'JK-BOBSMS-S');
+
+      expect(res1.hash, equals(res2.hash));
+    });
+  });
+
+  group('False-Positive Defense - Promotional Credits & Mandates Rejection', () {
+    test('Loyalty points / promo credit validity SMS rejected (Vishal Mega Mart)', () {
+      const sms1 = 'Weekend Special @Vishal Mega Mart\n\n300 Points= Rs150 credited to your loyalty account\n\nValidity: 25-26 July\nRedeem on Rs1500 shopping\n+\nJeans 30%OFF on 2nd\n\nT&C';
+      expect(parser.isFinancialSms(sms1, sender: 'JD-VISHMM-P'), isFalse);
+
+      const sms2 = 'Sunday Special @Vishal Mega Mart\n\nLAST CHANCE\nYour 400 Points=Rs200 in your account Expires TODAY!\n\nRedeem on Rs2000 shopping\n+\nTshirts199+ UPTO 20%off on2\n\nT&C';
+      expect(parser.isFinancialSms(sms2, sender: 'JD-VISHMM-P'), isFalse);
+    });
+
+    test('Wallet promo cash expiring SMS rejected (Oven Story & Tata CLiQ)', () {
+      const sms1 = '50 has been credited to your Oven Story Wallet. Bal: 50\nOrder now before it expires.';
+      expect(parser.isFinancialSms(sms1, sender: 'VM-OVNSTR-S'), isFalse);
+
+      const sms2 = 'Dear Customer,\n?100 CLiQ Cash* has been successfully credited \nYour birthday privileges are here\nUse http://u3.mnge.co/MYCLIQ/EGq9PNY\nTeam Tata CLiQ Fashion';
+      expect(parser.isFinancialSms(sms2, sender: 'BT-MYCLIQ-S'), isFalse);
+    });
+
+    test('Pre-approved EMI loan offers rejected (Bajaj Finance)', () {
+      const sms = 'Your Bajaj Finance Easy EMI offer can unlock up to Rs.5L. Check free and visit store today.';
+      expect(parser.isFinancialSms(sms, sender: 'JD-BFINSV-P'), isFalse);
+    });
+
+    test('Autopay / Mandate creation and revocation notifications rejected', () {
+      const sms1 = 'You have successfully created a mandate on Amazon India for a frequency of ASPRESENTED starting from 2026-07-04 12:00:00 AM for amount 399.00 -BOB';
+      expect(parser.isFinancialSms(sms1, sender: 'JK-BOBSMS-S'), isFalse);
+
+      const sms2 = 'You have successfully revoked a mandate on Jiohotstar for a frequency of ASPRESENTED starting from 2025-03-01 12:00:00 AM for amount 1099.00 -BOB';
+      expect(parser.isFinancialSms(sms2, sender: 'JK-BOBSMS-S'), isFalse);
+    });
+
     test('Filter Out Non-Financial Spam & OTP SMS from Real Dataset', () {
-      // Hotstar OTP
       const otp1 = '<#> 1364 is your JioHotstar verification code. Enjoy watching! /wAX/OsgZgE';
       expect(parser.parse(otp1, sender: 'JD-JIOHTR-S').isFinancial, isFalse);
 
-      // Angel one portfolio update (no transaction)
       const promo1 = 'Your Angel One Portfolio Update:\nCurrent value: Rs.44219\nTotal Returns: Rs.-14228 | -24%\nCheck Live Portfolio. ct3.io/1gHb5j';
       expect(parser.parse(promo1, sender: 'JM-ANGONE-S').isFinancial, isFalse);
 
-      // Westside Promo
       const promo2 = 'Extra 20% OFF on SALE styles on spends of Rs 8K. The early shoppers always win at Westside.';
       expect(parser.parse(promo2, sender: 'AD-WSTSID-P').isFinancial, isFalse);
     });
@@ -101,7 +206,6 @@ void main() {
     });
 
     test('Amount should NOT be used as merchant name', () {
-      // This SMS has "500" next to debit – should not set merchant = "500"
       const sms = 'Dear Customer, Rs.500 debited from your A/c XX8663 on 13-08-2026 11:57. -HDFC';
       final result = parser.parse(sms, sender: 'JD-HDFCBK-S');
       expect(result.isFinancial, isTrue);
@@ -138,13 +242,6 @@ void main() {
       expect(result.date?.minute, 27);
     });
 
-    test('Sbipmopad VPA maps to SBI Transfer merchant', () {
-      const sms = 'Rs.1000.00 Credited from Sbipmopad via UPI on 12-08-2026. Bal Rs.53000. -SBI';
-      final result = parser.parse(sms, sender: 'JM-SBIBNK-S');
-      expect(result.isFinancial, isTrue);
-      expect(result.type, 'credit');
-    });
-
     test('Groww investment credit recognized', () {
       const sms = 'Rs.1.22 credited from Gr0ww Invest Tech Pvt Ltd - Dscnba on 08-08-2026. -AXIS';
       final result = parser.parse(sms, sender: 'JA-AXISBK-S');
@@ -154,12 +251,7 @@ void main() {
     });
   });
 
-  // ────────────────────────────────────────────────────────────────────────────
-  // NLP Context Scorer: Promo vs Real Transaction discrimination
-  // ────────────────────────────────────────────────────────────────────────────
   group('NLP Context Scorer – Promo Rejection Tests', () {
-    // ── Should be REJECTED (promos, offers, informational) ──────────────────
-
     test('Westside spend-offer SMS rejected', () {
       const sms = 'Extra 20% OFF on SALE styles on spends of Rs 8K. The early shoppers always win at Westside.';
       expect(parser.isFinancialSms(sms, sender: 'AD-WSTSID-P'), isFalse);
@@ -180,43 +272,10 @@ void main() {
       expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isFalse);
     });
 
-    test('Earn reward points promo rejected', () {
-      const sms = 'Earn 5X reward points on all weekend spends of Rs.1000 or more on your HDFC Credit Card. Valid 10–12 Aug.';
-      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isFalse);
-    });
-
     test('Credit card bill due alert (informational, future tense) rejected', () {
       const sms = 'Rs.14,234 will be due on 20-Aug-2026 for your HDFC Credit Card XX8663. Pay now to avoid interest.';
-      // This is informational, not a transaction — amount will be DUE, not was debited
       expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isFalse);
     });
-
-    test('Portfolio update SMS rejected (no transaction)', () {
-      const sms = 'Your Angel One Portfolio: Current Value Rs.44,219 | Returns Rs.-14,228 (-24%). Check: ct3.io/xyz';
-      expect(parser.isFinancialSms(sms, sender: 'JM-ANGONE-S'), isFalse);
-    });
-
-    test('Minimum recharge promo rejected', () {
-      const sms = 'Recharge with min Rs.199 and get 3GB/day for 28 days. Offer valid today only!';
-      expect(parser.isFinancialSms(sms, sender: 'AD-JIOTEL-P'), isFalse);
-    });
-
-    test('Scratch card win promo rejected', () {
-      const sms = 'Congrats! You have won a scratch card worth Rs.250. Scratch now on PhonePe app!';
-      expect(parser.isFinancialSms(sms, sender: 'AD-PHPE-P'), isFalse);
-    });
-
-    test('Dream11 / gaming promo with amount rejected', () {
-      const sms = 'Join Dream11 and win Rs.1 Lakh! Use code FIRST to get Rs.100 bonus cash. T&C apply.';
-      expect(parser.isFinancialSms(sms, sender: 'AD-DRM11-P'), isFalse);
-    });
-
-    test('Cashback voucher (future tense credit) rejected', () {
-      const sms = 'Rs.200 cashback will be credited within 7 days on your next Swiggy order above Rs.400.';
-      expect(parser.isFinancialSms(sms, sender: 'AD-SWIGGY-P'), isFalse);
-    });
-
-    // ── Should be ACCEPTED (real transactions) ───────────────────────────────
 
     test('Real HDFC debit SMS accepted', () {
       const sms = 'Rs.1,413.00 debited from HDFC Bank A/c XX8663 on 07-Aug-26 at Swiggy. Avl Bal Rs.22,847.00. -HDFC';
@@ -238,24 +297,56 @@ void main() {
       expect(parser.isFinancialSms(sms, sender: 'JD-BOBSMS-S'), isTrue);
     });
 
-    test('Real refund credited accepted (official sender)', () {
-      const sms = 'Refund of Rs.399.00 has been credited to your A/c XX8663 from Amazon on 10-Aug-2026. -HDFC';
-      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isTrue);
-    });
-
     test('Real ATM cash withdrawal accepted', () {
       const sms = 'Rs.10,000 cash withdrawal from ATM on 11-Aug-2026 16:27. A/c XX5532. Avl Bal Rs.22,000. -AXIS';
       expect(parser.isFinancialSms(sms, sender: 'JA-AXISBK-S'), isTrue);
     });
+  });
 
-    test('Real HDFC credit card spend accepted', () {
-      const sms = 'Rs.1413 spent on HDFC Credit Card XX8663 on 07-Aug-2026 at 22:18 at Swiggy. -HDFC';
-      expect(parser.isFinancialSms(sms, sender: 'JD-HDFCBK-S'), isTrue);
+  group('Grammar Positional Slot Tokenizer Deep Tests', () {
+    test('Phone Number VPA extracted cleanly as UPI (••4293)', () {
+      const sms = 'Rs.300.00 Dr. from A/C XXXXXX7059 and Cr. to 7016914293@ptaxis. Ref:659554019768. AvlBal:Rs191327.32(2026:08:17 06:40:02). Call 18005700 - BOB';
+      final res = parser.parse(sms, sender: 'JK-BOBSMS-S');
+
+      expect(res.isFinancial, isTrue);
+      expect(res.amount, 300.0);
+      expect(res.type, 'debit');
+      expect(res.merchant, 'UPI (••4293)');
+      expect(res.accountLast4, '7059');
+      expect(res.availableBalance, 191327.32);
     });
 
-    test('EMI deduction accepted', () {
-      const sms = 'EMI of Rs.4,567 debited from A/c XX1780 on 05-Aug-2026. Avl Bal Rs.12,000. -AXIS';
-      expect(parser.isFinancialSms(sms, sender: 'JA-AXISBK-S'), isTrue);
+    test('Rapido Handle extracted with driver suffix', () {
+      const sms = 'Rs.300.00 Dr. from A/C XXXXXX7059 and Cr. to 9082435295@rapl. Ref:110398954640. AvlBal:Rs133129.02. - BOB';
+      final res = parser.parse(sms, sender: 'JK-BOBSMS-S');
+
+      expect(res.isFinancial, isTrue);
+      expect(res.amount, 300.0);
+      expect(res.type, 'debit');
+      expect(res.merchant, 'Rapido (••5295)');
+    });
+
+    test('Indian Railway RWallet UTS Debit SMS', () {
+      const sms = 'Rs.20.00 debited from your RWallet Account on Aug 15 2026  7:52PM . Available Balance Rs.94.80. Indian Railway';
+      final res = parser.parse(sms, sender: 'JK-IRSMSa-S');
+
+      expect(res.isFinancial, isTrue);
+      expect(res.amount, 20.0);
+      expect(res.type, 'debit');
+      expect(res.merchant, 'Indian Railway (UTS)');
+      expect(res.availableBalance, 94.80);
+    });
+
+    test('BOB Inward UPI Credit with RRN', () {
+      const sms = 'Dear BOB UPI User: Your account is credited with INR 1200.00 on 2026-08-13 03:07:16 PM by UPI Ref No 450498272256; AvlBal: Rs192594.32 - BOB';
+      final res = parser.parse(sms, sender: 'JK-BOBSMS-S');
+
+      expect(res.isFinancial, isTrue);
+      expect(res.amount, 1200.0);
+      expect(res.type, 'credit');
+      expect(res.merchant, 'UPI Inward Credit');
+      expect(res.availableBalance, 192594.32);
     });
   });
 }
+

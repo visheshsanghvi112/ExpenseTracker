@@ -101,43 +101,45 @@ class TransactionItemTile extends ConsumerWidget {
                 const SizedBox(height: 20),
 
                 // Quick Flags (Reimbursable & Owed by Friend)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
+                Material(
+                  color: const Color(0xFFF8FAFC),
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
                   ),
-                  child: Column(
-                    children: [
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        activeColor: const Color(0xFF0F172A),
-                        title: const Text('Office Reimbursable Expense', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Mark this expense to claim back from office', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                        value: transaction.isReimbursable,
-                        onChanged: (val) {
-                          final updated = transaction.copyWith(isReimbursable: val ?? false);
-                          ref.read(transactionsProvider.notifier).updateTransaction(updated);
-                          setModalState(() {});
-                        },
-                      ),
-                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        activeColor: const Color(0xFF0F172A),
-                        title: const Text('Owed by Friend / Group Split', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                        subtitle: const Text('Mark this expense to collect back from a friend', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                        value: transaction.isOwedByFriend,
-                        onChanged: (val) {
-                          final updated = transaction.copyWith(isOwedByFriend: val ?? false);
-                          ref.read(transactionsProvider.notifier).updateTransaction(updated);
-                          setModalState(() {});
-                        },
-                      ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          activeColor: const Color(0xFF0F172A),
+                          title: const Text('Office Reimbursable Expense', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Mark this expense to claim back from office', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                          value: transaction.isReimbursable,
+                          onChanged: (val) {
+                            final updated = transaction.copyWith(isReimbursable: val ?? false);
+                            ref.read(transactionsProvider.notifier).updateTransaction(updated);
+                            setModalState(() {});
+                          },
+                        ),
+                        const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          activeColor: const Color(0xFF0F172A),
+                          title: const Text('Owed by Friend / Group Split', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          subtitle: const Text('Mark this expense to collect back from a friend', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                          value: transaction.isOwedByFriend,
+                          onChanged: (val) {
+                            final updated = transaction.copyWith(isOwedByFriend: val ?? false);
+                            ref.read(transactionsProvider.notifier).updateTransaction(updated);
+                            setModalState(() {});
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 

@@ -6,9 +6,11 @@ import '../db/database_helper.dart';
 import '../db/transaction_dao.dart';
 import '../db/category_dao.dart';
 import '../db/udhaari_dao.dart';
+import '../db/merchant_rule_dao.dart';
 import '../models/transaction_model.dart';
 import '../models/category_model.dart';
 import '../models/udhaari_model.dart';
+import '../models/merchant_rule_model.dart';
 import '../services/sms_parser_service.dart';
 import '../services/sms_service.dart';
 import '../../features/settings/ignored_senders_screen.dart';
@@ -18,8 +20,36 @@ final dbHelperProvider = Provider((ref) => DatabaseHelper());
 final transactionDaoProvider = Provider((ref) => TransactionDao(ref.watch(dbHelperProvider)));
 final categoryDaoProvider = Provider((ref) => CategoryDao(ref.watch(dbHelperProvider)));
 final udhaariDaoProvider = Provider((ref) => UdhaariDao(ref.watch(dbHelperProvider)));
+final merchantRuleDaoProvider = Provider((ref) => MerchantRuleDao(ref.watch(dbHelperProvider)));
 final smsParserProvider = Provider((ref) => SmsParserService());
 final smsServiceProvider = Provider((ref) => SmsService(ref.watch(smsParserProvider)));
+
+// Merchant Rules Provider
+final merchantRulesProvider = StateNotifierProvider<MerchantRulesNotifier, List<MerchantRuleModel>>((ref) {
+  return MerchantRulesNotifier(ref.watch(merchantRuleDaoProvider));
+});
+
+class MerchantRulesNotifier extends StateNotifier<List<MerchantRuleModel>> {
+  final MerchantRuleDao _dao;
+  MerchantRulesNotifier(this._dao) : super([]) {
+    loadRules();
+  }
+
+  Future<void> loadRules() async {
+    final rules = await _dao.getAll();
+    state = rules;
+  }
+
+  Future<void> addOrUpdateRule(MerchantRuleModel rule) async {
+    await _dao.insertOrUpdate(rule);
+    await loadRules();
+  }
+
+  Future<void> deleteRule(int id) async {
+    await _dao.delete(id);
+    await loadRules();
+  }
+}
 
 // SMS Permission State Provider
 final smsPermissionProvider = StateNotifierProvider<SmsPermissionNotifier, PermissionStatus>((ref) {
@@ -208,9 +238,11 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
       final categories = _ref.read(categoriesProvider);
       final ignored = _ref.read(ignoredSendersListProvider);
       final trackingStartDate = _ref.read(trackingStartDateProvider);
+      final userRules = _ref.read(merchantRulesProvider);
 
       final parsedTxs = await _smsService.readAndParseAll(
         categories: categories.isEmpty ? defaultCategories : categories,
+        userRules: userRules,
         ignoredSenders: ignored,
         sinceDate: trackingStartDate,
         onProgress: (processed, total) {
@@ -245,6 +277,50 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
       );
       return 0;
     }
+  }
+
+  Future<void> updateTransactionWithRule({
+    required int id,
+    required String newMerchant,
+    int? newCategoryId,
+    bool saveAsRule = false,
+    String? rulePattern,
+  }) async {
+    final current = state.firstWhere((t) => t.id == id);
+    final updated = current.copyWith(
+      merchant: newMerchant,
+      categoryId: newCategoryId,
+      needsReview: false,
+    );
+    await _dao.update(updated);
+
+    if (saveAsRule && rulePattern != null && rulePattern.trim().isNotEmpty) {
+      final ruleDao = _ref.read(merchantRuleDaoProvider);
+      await ruleDao.insertOrUpdate(MerchantRuleModel(
+        pattern: rulePattern.trim(),
+        merchantName: newMerchant.trim(),
+        categoryId: newCategoryId,
+      ));
+      await _ref.read(merchantRulesProvider.notifier).loadRules();
+
+      // Automatically cascade update matching existing transactions
+      final cleanPat = rulePattern.trim().toLowerCase();
+      for (final tx in state) {
+        if (tx.id == id) continue;
+        final raw = (tx.rawSms ?? '').toLowerCase();
+        final m = (tx.merchant ?? '').toLowerCase();
+        if (raw.contains(cleanPat) || m.contains(cleanPat)) {
+          final up = tx.copyWith(
+            merchant: newMerchant,
+            categoryId: newCategoryId ?? tx.categoryId,
+            needsReview: false,
+          );
+          await _dao.update(up);
+        }
+      }
+    }
+
+    await loadTransactions();
   }
 
   /// Heuristically mark accounts as 'card', 'bank', or 'wallet'.
@@ -324,16 +400,32 @@ class TransactionsNotifier extends StateNotifier<List<TransactionModel>> {
   }
 }
 
+/// Visible Transactions Derived Provider
+/// When `isPureManualModeProvider` is true, all SMS transactions are completely hidden,
+/// and the entire app reflects ONLY manually entered transactions.
+final visibleTransactionsProvider = Provider<List<TransactionModel>>((ref) {
+  final allTxs = ref.watch(transactionsProvider);
+  final isPureManual = ref.watch(isPureManualModeProvider);
+
+  if (isPureManual) {
+    return allTxs
+        .where((tx) => tx.source == TransactionSource.manual || tx.source.toLowerCase() == 'manual')
+        .toList();
+  }
+  return allTxs;
+});
+
 // Filtered Transactions Derived Provider
 final filteredTransactionsProvider = Provider<List<TransactionModel>>((ref) {
-  final txs = ref.watch(transactionsProvider);
+  final txs = ref.watch(visibleTransactionsProvider);
   final filter = ref.watch(transactionFilterProvider);
   final selectedAccount = ref.watch(selectedAccountFilterProvider);
   final trackingStart = ref.watch(trackingStartDateProvider);
+  final isPureManual = ref.watch(isPureManualModeProvider);
 
   return txs.where((tx) {
-    // Tracking start date gate: ignore transactions before the chosen start date
-    if (tx.date.isBefore(trackingStart)) return false;
+    // Tracking start date gate only applies to SMS transactions
+    if (!isPureManual && tx.date.isBefore(trackingStart)) return false;
 
     // Account filter
     if (selectedAccount != null && tx.accountLast4 != selectedAccount) return false;
@@ -374,7 +466,7 @@ class ExpenseSummary {
 }
 
 final monthlySummaryProvider = Provider<ExpenseSummary>((ref) {
-  final txs = ref.watch(transactionsProvider);
+  final txs = ref.watch(visibleTransactionsProvider);
   final now = DateTime.now();
 
   double debit = 0.0;
@@ -420,7 +512,17 @@ class AccountBalanceSnapshot {
 }
 
 final accountBalancesProvider = Provider<AccountBalanceSnapshot>((ref) {
-  final txs = ref.watch(transactionsProvider);
+  final isPureManual = ref.watch(isPureManualModeProvider);
+  if (isPureManual) {
+    return const AccountBalanceSnapshot(
+      accountBalances: {},
+      instrumentTypes: {},
+      totalLiquidity: 0.0,
+      totalBankLiquidity: 0.0,
+    );
+  }
+
+  final txs = ref.watch(visibleTransactionsProvider);
   final smsService = ref.watch(smsServiceProvider);
   final instrumentTypes = ref.watch(accountInstrumentTypeProvider);
 
@@ -472,21 +574,40 @@ class UdhaariNotifier extends StateNotifier<List<UdhaariModel>> {
 
   Future<void> addUdhaari({
     required String personName,
+    String? phoneNumber,
     required double amount,
     required String type, // 'given' | 'taken'
     required DateTime date,
+    DateTime? dueDate,
     String? note,
   }) async {
     final item = UdhaariModel(
-      personName: personName,
+      personName: personName.trim(),
+      phoneNumber: phoneNumber?.trim(),
       amount: amount,
       type: type,
       date: date,
-      note: note,
+      dueDate: dueDate,
+      note: note?.trim(),
       createdAt: DateTime.now(),
     );
 
     await _dao.insert(item);
+    await loadUdhaari();
+  }
+
+  Future<void> updateUdhaari(UdhaariModel item) async {
+    await _dao.update(item);
+    await loadUdhaari();
+  }
+
+  Future<void> deleteUdhaari(int id) async {
+    await _dao.delete(id);
+    await loadUdhaari();
+  }
+
+  Future<void> deletePerson(String personName) async {
+    await _dao.deletePerson(personName);
     await loadUdhaari();
   }
 
@@ -495,14 +616,127 @@ class UdhaariNotifier extends StateNotifier<List<UdhaariModel>> {
     await loadUdhaari();
   }
 
-  Future<void> deleteUdhaari(int id) async {
-    await _dao.delete(id);
-    await loadUdhaari();
+  /// 1-Tap Settle Person Balance (Khatabook style)
+  Future<void> settlePersonBalance(String personName, double netBalance, {String? phoneNumber}) async {
+    if (netBalance.abs() < 0.01) return;
+
+    final type = netBalance > 0 ? UdhaariType.taken : UdhaariType.given;
+    final settleAmt = netBalance.abs();
+
+    await addUdhaari(
+      personName: personName,
+      phoneNumber: phoneNumber,
+      amount: settleAmt,
+      type: type,
+      date: DateTime.now(),
+      note: 'Settlement Payment',
+    );
   }
 }
 
+/// Person-Centric Khata Ledger Summary
+class PersonLedgerSummary {
+  final String personName;
+  final String? phoneNumber;
+  final double totalGiven; // Maine Diye (Lent)
+  final double totalGot;   // Mujhe Mile (Received / Borrowed)
+  final double netBalance; // +ve: You will get (Lena hai); -ve: You will give (Dena hai)
+  final int totalTransactions;
+  final DateTime lastDate;
+  final DateTime? nextDueDate;
+  final bool isSettled;
+  final List<UdhaariModel> entries;
+
+  const PersonLedgerSummary({
+    required this.personName,
+    this.phoneNumber,
+    required this.totalGiven,
+    required this.totalGot,
+    required this.netBalance,
+    required this.totalTransactions,
+    required this.lastDate,
+    this.nextDueDate,
+    required this.isSettled,
+    required this.entries,
+  });
+}
+
+/// Derived Provider grouping all Udhaari entries by Person into Khata Ledgers
+final personLedgersProvider = Provider<List<PersonLedgerSummary>>((ref) {
+  final allEntries = ref.watch(udhaariProvider);
+  if (allEntries.isEmpty) return [];
+
+  // Group by trimmed person name
+  final Map<String, List<UdhaariModel>> grouped = {};
+  for (final item in allEntries) {
+    final key = item.personName.trim();
+    if (key.isEmpty) continue;
+    grouped.putIfAbsent(key, () => []).add(item);
+  }
+
+  final summaries = <PersonLedgerSummary>[];
+
+  for (final entry in grouped.entries) {
+    final name = entry.key;
+    final list = entry.value;
+
+    // Sort entries chronologically
+    list.sort((a, b) => a.date.compareTo(b.date));
+
+    double given = 0.0;
+    double got = 0.0;
+    String? phone;
+    DateTime? latestDueDate;
+
+    for (final item in list) {
+      if (item.phoneNumber != null && item.phoneNumber!.trim().isNotEmpty) {
+        phone = item.phoneNumber!.trim();
+      }
+      if (item.dueDate != null) {
+        if (latestDueDate == null || item.dueDate!.isAfter(latestDueDate)) {
+          latestDueDate = item.dueDate;
+        }
+      }
+
+      if (item.isGiven) {
+        given += item.amount;
+      } else {
+        got += item.amount;
+      }
+    }
+
+    final net = given - got; // +ve: You will get; -ve: You will give
+    final isSettled = net.abs() < 0.01;
+
+    summaries.add(PersonLedgerSummary(
+      personName: name,
+      phoneNumber: phone,
+      totalGiven: given,
+      totalGot: got,
+      netBalance: net,
+      totalTransactions: list.length,
+      lastDate: list.last.date,
+      nextDueDate: latestDueDate,
+      isSettled: isSettled,
+      entries: list,
+    ));
+  }
+
+  // Sort: active balances first, then by latest transaction date
+  summaries.sort((a, b) {
+    if (a.isSettled != b.isSettled) {
+      return a.isSettled ? 1 : -1;
+    }
+    return b.lastDate.compareTo(a.lastDate);
+  });
+
+  return summaries;
+});
+
 // Upcoming Credit Card & SIP Bill Alerts Provider
 final billAlertsProvider = FutureProvider<List<SmsBillAlert>>((ref) async {
+  final isPureManual = ref.watch(isPureManualModeProvider);
+  if (isPureManual) return [];
   final smsService = ref.watch(smsServiceProvider);
   return await smsService.fetchBillAlerts();
 });

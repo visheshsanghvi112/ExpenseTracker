@@ -152,30 +152,32 @@ class _IgnoredSendersScreenState extends ConsumerState<IgnoredSendersScreen> {
                       children: [
                         ..._detectedSenders.map((sender) {
                           final isIgnored = ignoredSenders.contains(sender.toLowerCase().trim());
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Material(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFFEEEEEE)),
-                            ),
-                            child: SwitchListTile(
-                              activeThumbColor: const Color(0xFFE53935),
-                              title: Text(
-                                sender,
-                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1E1E1E)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: const BorderSide(color: Color(0xFFEEEEEE)),
                               ),
-                              subtitle: Text(
-                                isIgnored ? 'Ignored (SMS skipped during sync)' : 'Active (Scanned for transactions)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isIgnored ? const Color(0xFFE53935) : const Color(0xFF2E7D32),
+                              child: SwitchListTile(
+                                activeThumbColor: const Color(0xFFE53935),
+                                title: Text(
+                                  sender,
+                                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1E1E1E)),
                                 ),
+                                subtitle: Text(
+                                  isIgnored ? 'Ignored (SMS skipped during sync)' : 'Active (Scanned for transactions)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isIgnored ? const Color(0xFFE53935) : const Color(0xFF2E7D32),
+                                  ),
+                                ),
+                                value: isIgnored,
+                                onChanged: (_) {
+                                  ref.read(ignoredSendersListProvider.notifier).toggleSender(sender);
+                                },
                               ),
-                              value: isIgnored,
-                              onChanged: (_) {
-                                ref.read(ignoredSendersListProvider.notifier).toggleSender(sender);
-                              },
                             ),
                           );
                         }),

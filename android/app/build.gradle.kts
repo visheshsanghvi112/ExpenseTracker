@@ -8,7 +8,6 @@ plugins {
 android {
     namespace = "com.expensetracker.expense_tracker"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -25,11 +24,6 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-
-        // Target modern 64-bit Android phones only for maximum performance & lean binary
-        ndk {
-            abiFilters.add("arm64-v8a")
-        }
     }
 
     buildTypes {

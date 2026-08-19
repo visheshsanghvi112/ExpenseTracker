@@ -6,7 +6,28 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../models/transaction_model.dart';
 import '../models/category_model.dart';
+import '../models/merchant_rule_model.dart';
 import 'sms_parser_service.dart';
+
+class _RecentDebit {
+  final double amount;
+  final DateTime date;
+  _RecentDebit({required this.amount, required this.date});
+}
+
+class _CandidateTx {
+  final Map<String, dynamic> item;
+  final ParsedSmsResult parsed;
+  final DateTime txDate;
+  final bool isTopUpConfirmation;
+
+  _CandidateTx({
+    required this.item,
+    required this.parsed,
+    required this.txDate,
+    required this.isTopUpConfirmation,
+  });
+}
 
 class SmsService {
   final SmsParserService _parser;
@@ -62,15 +83,25 @@ class SmsService {
     }
   }
 
+  /// Fetch all raw SMS messages for analysis/export
+  Future<List<Map<String, dynamic>>> fetchRawSmsList() async {
+    return await _fetchNativeInboxSms();
+  }
+
+  /// Alias for backward compatibility
+  Future<List<Map<String, dynamic>>> fetchRawDatasetForExport() async {
+    return await _fetchNativeInboxSms();
+  }
+
   /// Read all SMS from inbox, parse financial ones, and return as [TransactionModel] list.
   Future<List<TransactionModel>> readAndParseAll({
     required List<CategoryModel> categories,
+    List<MerchantRuleModel>? userRules,
     Set<String> ignoredSenders = const {},
     DateTime? sinceDate,
     int? sinceTimestamp,
     void Function(int processed, int total)? onProgress,
   }) async {
-    // Resolve sinceTimestamp from sinceDate if provided
     final effectiveSince = sinceDate?.millisecondsSinceEpoch ?? sinceTimestamp;
     final rawSmsList = await _fetchNativeInboxSms(sinceTimestamp: effectiveSince);
     final total = rawSmsList.length;
@@ -79,7 +110,8 @@ class SmsService {
       return [];
     }
 
-    final results = <TransactionModel>[];
+    final parsedCandidates = <_CandidateTx>[];
+    final allBankDebits = <_RecentDebit>[];
     int processed = 0;
 
     final latestBalances = <String, double>{};
@@ -109,11 +141,60 @@ class SmsService {
 
       if (ignoredSenders.contains(sender.toLowerCase())) continue;
 
-      final parsed = _parser.parse(body, sender: sender, smsDate: date);
-      if (!parsed.isFinancial) continue;
-      if (parsed.amount == null) continue;
+      final parsed = _parser.parse(
+        body,
+        sender: sender,
+        smsDate: date,
+        userRules: userRules,
+      );
+      if (!parsed.isFinancial || parsed.amount == null) continue;
 
-      final categoryId = _parser.matchCategory(body, parsed.merchant, categories);
+      final txDate = parsed.date ?? date;
+      final isTopUpConfirmation = body.toLowerCase().contains('loaded with') ||
+          body.toLowerCase().contains('added to your wallet') ||
+          body.toLowerCase().contains('credited to your rwallet');
+
+      if (!isTopUpConfirmation && parsed.type == 'debit') {
+        allBankDebits.add(_RecentDebit(amount: parsed.amount!, date: txDate));
+      }
+
+      parsedCandidates.add(_CandidateTx(
+        item: item,
+        parsed: parsed,
+        txDate: txDate,
+        isTopUpConfirmation: isTopUpConfirmation,
+      ));
+    }
+
+    final results = <TransactionModel>[];
+    final seenHashes = <String>{};
+
+    for (final candidate in parsedCandidates) {
+      final parsed = candidate.parsed;
+      final body = candidate.item['body'] as String;
+      final txDate = candidate.txDate;
+
+      // Dual / Mirror SMS suppression:
+      // If an SMS is a top-up confirmation and a matching Bank Debit occurred within 120s,
+      // skip the top-up confirmation so it is not double-counted.
+      if (candidate.isTopUpConfirmation) {
+        final hasMatchingBankDebit = allBankDebits.any((b) =>
+            (b.amount - parsed.amount!).abs() < 0.01 &&
+            (b.date.difference(txDate).inSeconds).abs() <= 120);
+        if (hasMatchingBankDebit) {
+          continue;
+        }
+      }
+
+      if (seenHashes.contains(parsed.hash)) continue;
+      seenHashes.add(parsed.hash);
+
+      final categoryId = _parser.matchCategory(
+        body,
+        parsed.merchant,
+        categories,
+        userRules: userRules,
+      );
 
       final tx = TransactionModel(
         amount: parsed.amount!,
@@ -123,7 +204,7 @@ class SmsService {
         accountLast4: parsed.accountLast4,
         source: TransactionSource.sms,
         smsHash: parsed.hash,
-        date: parsed.date ?? date,
+        date: txDate,
         rawSms: body,
         createdAt: DateTime.now(),
         availableBalance: parsed.availableBalance,
@@ -148,42 +229,61 @@ class SmsService {
       final body = item['body'] as String;
       final date = item['date'] as DateTime;
       final alert = _parser.extractBillAlert(body, sender: sender, smsDate: date);
-      if (alert != null) alerts.add(alert);
+      if (alert != null) {
+        alerts.add(alert);
+      }
     }
     return alerts;
   }
 
-  /// Get all raw SMS inbox entries for dataset export
-  Future<List<Map<String, dynamic>>> fetchRawSmsList() async {
-    final rawList = await _fetchNativeInboxSms();
-    return rawList.map((m) => {
-      'sender': m['sender'],
-      'body': m['body'],
-      'date': (m['date'] as DateTime).toIso8601String(),
-    }).toList();
-  }
-
-  /// Export raw SMS inbox dataset as formatted JSON string
-  Future<String> exportRawSmsJson() async {
-    final rawList = await fetchRawSmsList();
-    const encoder = JsonEncoder.withIndent('  ');
-    return encoder.convert({
-      'export_date': DateTime.now().toIso8601String(),
-      'total_sms_count': rawList.length,
-      'messages': rawList,
-    });
-  }
-
-  /// Get unique senders from inbox.
-  Future<Set<String>> getAllSenders() async {
+  /// Save content directly to Downloads directory using MediaStore on Android
+  Future<String?> saveFileToDownloads({
+    required String fileName,
+    required String content,
+    required String mimeType,
+  }) async {
     try {
-      final rawList = await _fetchNativeInboxSms();
-      return rawList
-          .map((m) => m['sender'] as String)
-          .where((s) => s.isNotEmpty)
-          .toSet();
-    } catch (_) {
-      return {'HDFCBK', 'SBIINB', 'ICICIB', 'GPAY', 'PAYTM'};
+      final result = await _nativeChannel.invokeMethod<String>('saveFileToDownloads', {
+        'fileName': fileName,
+        'content': content,
+        'mimeType': mimeType,
+      });
+      return result;
+    } catch (e) {
+      debugPrint('Save to Downloads failed: $e');
+      return null;
     }
+  }
+
+  /// Share content as a file attachment via Android Intent chooser
+  Future<bool> shareFile({
+    required String fileName,
+    required String content,
+    required String mimeType,
+  }) async {
+    try {
+      final result = await _nativeChannel.invokeMethod<bool>('shareFile', {
+        'fileName': fileName,
+        'content': content,
+        'mimeType': mimeType,
+      });
+      return result ?? false;
+    } catch (e) {
+      debugPrint('Share file failed: $e');
+      return false;
+    }
+  }
+
+  /// Fetch all unique senders from the native SMS inbox
+  Future<Set<String>> getAllSenders() async {
+    final rawSmsList = await _fetchNativeInboxSms();
+    final senders = <String>{};
+    for (final item in rawSmsList) {
+      final sender = item['sender'] as String? ?? '';
+      if (sender.trim().isNotEmpty) {
+        senders.add(sender.trim());
+      }
+    }
+    return senders;
   }
 }

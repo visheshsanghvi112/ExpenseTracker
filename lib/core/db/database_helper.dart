@@ -1,17 +1,21 @@
 // lib/core/db/database_helper.dart
 
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/category_model.dart';
 
 class DatabaseHelper {
   static const _dbName = 'expense_tracker.db';
-  static const _dbVersion = 1;
+  static const _dbVersion = 3;
 
   // Table names
   static const tTransactions = 'transactions';
   static const tCategories = 'categories';
   static const tIgnoredSenders = 'ignored_senders';
+  static const tMerchantRules = 'merchant_rules';
 
   static Database? _database;
 
@@ -21,6 +25,10 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDatabase() async {
+    if (!kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows)) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, _dbName);
     return await openDatabase(
@@ -75,13 +83,26 @@ class DatabaseHelper {
       CREATE TABLE udhaari (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         person_name TEXT NOT NULL,
+        phone_number TEXT,
         amount REAL NOT NULL,
         type TEXT NOT NULL,
         date INTEGER NOT NULL,
+        due_date INTEGER,
         note TEXT,
         is_settled INTEGER NOT NULL DEFAULT 0,
         settled_date INTEGER,
         created_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE $tMerchantRules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        pattern TEXT NOT NULL UNIQUE,
+        merchant_name TEXT NOT NULL,
+        category_id INTEGER REFERENCES $tCategories(id) ON DELETE SET NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
       )
     ''');
 
@@ -90,13 +111,41 @@ class DatabaseHelper {
         'CREATE INDEX idx_transactions_date ON $tTransactions(date DESC)');
     await db.execute(
         'CREATE INDEX idx_transactions_category ON $tTransactions(category_id)');
+    await db.execute(
+        'CREATE INDEX idx_merchant_rules_pattern ON $tMerchantRules(pattern)');
+    await db.execute(
+        'CREATE INDEX idx_udhaari_person ON udhaari(person_name)');
 
     // Seed default categories
     await _seedDefaultCategories(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // Future migrations go here
+    if (oldVersion < 2) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS $tMerchantRules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          pattern TEXT NOT NULL UNIQUE,
+          merchant_name TEXT NOT NULL,
+          category_id INTEGER REFERENCES $tCategories(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_merchant_rules_pattern ON $tMerchantRules(pattern)');
+    }
+    if (oldVersion < 3) {
+      try {
+        await db.execute('ALTER TABLE udhaari ADD COLUMN phone_number TEXT');
+      } catch (_) {}
+      try {
+        await db.execute('ALTER TABLE udhaari ADD COLUMN due_date INTEGER');
+      } catch (_) {}
+      try {
+        await db.execute('CREATE INDEX IF NOT EXISTS idx_udhaari_person ON udhaari(person_name)');
+      } catch (_) {}
+    }
   }
 
   Future<void> _seedDefaultCategories(Database db) async {

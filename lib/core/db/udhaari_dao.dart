@@ -19,6 +19,17 @@ class UdhaariDao {
     return maps.map((m) => UdhaariModel.fromMap(m)).toList();
   }
 
+  Future<List<UdhaariModel>> getByPerson(String personName) async {
+    final db = await _dbHelper.database;
+    final maps = await db.query(
+      'udhaari',
+      where: 'LOWER(TRIM(person_name)) = ?',
+      whereArgs: [personName.trim().toLowerCase()],
+      orderBy: 'date ASC',
+    );
+    return maps.map((m) => UdhaariModel.fromMap(m)).toList();
+  }
+
   Future<int> update(UdhaariModel item) async {
     final db = await _dbHelper.database;
     return await db.update(
@@ -35,6 +46,15 @@ class UdhaariDao {
       'udhaari',
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  Future<int> deletePerson(String personName) async {
+    final db = await _dbHelper.database;
+    return await db.delete(
+      'udhaari',
+      where: 'LOWER(TRIM(person_name)) = ?',
+      whereArgs: [personName.trim().toLowerCase()],
     );
   }
 

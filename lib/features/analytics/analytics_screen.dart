@@ -11,6 +11,7 @@ import '../../core/providers/expense_providers.dart';
 import '../categories/categories_management_screen.dart';
 import '../settings/ignored_senders_screen.dart';
 import '../tools/sms_tester_dialog.dart';
+import '../tools/dev_sms_extractor_screen.dart';
 import '../../widgets/weekly_spend_chart.dart';
 
 enum AnalyticsTimeRange {
@@ -81,83 +82,13 @@ class AnalyticsScreen extends ConsumerWidget {
     );
   }
 
-  void _exportRawSmsDataset(BuildContext context, WidgetRef ref) async {
-    final smsService = ref.read(smsServiceProvider);
-    final jsonStr = await smsService.exportRawSmsJson();
-
-    if (!context.mounted) return;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Icon(Icons.download_rounded, color: Color(0xFF0F172A)),
-            SizedBox(width: 8),
-            Text('Raw SMS Dataset JSON', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Complete raw SMS dataset exported directly from device inbox:',
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                height: 200,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    jsonStr,
-                    style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0F172A),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            icon: const Icon(Icons.copy_rounded, size: 16),
-            label: const Text('Copy Dataset JSON'),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: jsonStr));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Raw SMS Dataset copied to clipboard!')),
-              );
-              Navigator.pop(ctx);
-            },
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final range = ref.watch(analyticsTimeRangeProvider);
     final categories = ref.watch(categoriesProvider);
-    final transactions = ref.watch(transactionsProvider);
+    final transactions = ref.watch(visibleTransactionsProvider);
+    final isPureManual = ref.watch(isPureManualModeProvider);
 
     final now = DateTime.now();
 
@@ -227,8 +158,11 @@ class AnalyticsScreen extends ConsumerWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.download_rounded, color: Color(0xFF0F172A)),
-            tooltip: 'Export Raw SMS Dataset',
-            onPressed: () => _exportRawSmsDataset(context, ref),
+            tooltip: 'Dev SMS Dataset Extractor',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DevSmsExtractorScreen()),
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.share_outlined, color: Color(0xFF0F172A)),
@@ -333,64 +267,105 @@ class AnalyticsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // Weekly Trend Bar Chart
-            WeeklySpendChart(transactions: filtered),
-            const SizedBox(height: 16),
+            if (filtered.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF1F5F9),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isPureManual ? Icons.edit_note_rounded : Icons.analytics_outlined,
+                        size: 36,
+                        color: const Color(0xFF94A3B8),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      isPureManual ? 'No Manual Data to Analyze' : 'No Transactions in this Period',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isPureManual
+                          ? 'Add your first manual transaction to generate charts and insights.'
+                          : 'Try changing your selected time range filter above.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              // Weekly Trend Bar Chart
+              WeeklySpendChart(transactions: filtered),
+              const SizedBox(height: 16),
 
-            // Key Metrics Summary Cards
-            Builder(
-              builder: (context) {
-                final debitCount = filtered.where((t) => t.isDebit).length;
-                final creditCount = filtered.where((t) => t.isCredit).length;
-                final avgDebit = debitCount > 0 ? (totalDebit / debitCount) : 0.0;
-                final maxTx = filtered.where((t) => t.isDebit).isEmpty
-                    ? 0.0
-                    : filtered.where((t) => t.isDebit).map((t) => t.amount).reduce((a, b) => a > b ? a : b);
+              // Key Metrics Summary Cards
+              Builder(
+                builder: (context) {
+                  final debitCount = filtered.where((t) => t.isDebit).length;
+                  final creditCount = filtered.where((t) => t.isCredit).length;
+                  final avgDebit = debitCount > 0 ? (totalDebit / debitCount) : 0.0;
+                  final maxTx = filtered.where((t) => t.isDebit).isEmpty
+                      ? 0.0
+                      : filtered.where((t) => t.isDebit).map((t) => t.amount).reduce((a, b) => a > b ? a : b);
 
-                return Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Spending Highlights',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _metricBox('Avg Expense', '₹${NumberFormat('#,##,###').format(avgDebit.round())}', Icons.analytics_outlined, const Color(0xFF0F172A)),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _metricBox('Highest Spend', '₹${NumberFormat('#,##,###').format(maxTx.round())}', Icons.arrow_upward_rounded, const Color(0xFFDC2626)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _metricBox('Debits Count', '$debitCount txns', Icons.remove_circle_outline, const Color(0xFFEF4444)),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _metricBox('Credits Count', '$creditCount txns', Icons.add_circle_outline, const Color(0xFF16A34A)),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 16),
+                  return Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Spending Highlights',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _metricBox('Avg Expense', '₹${NumberFormat('#,##,###').format(avgDebit.round())}', Icons.analytics_outlined, const Color(0xFF0F172A)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _metricBox('Highest Spend', '₹${NumberFormat('#,##,###').format(maxTx.round())}', Icons.arrow_upward_rounded, const Color(0xFFDC2626)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _metricBox('Debits Count', '$debitCount txns', Icons.remove_circle_outline, const Color(0xFFEF4444)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _metricBox('Credits Count', '$creditCount txns', Icons.add_circle_outline, const Color(0xFF16A34A)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
 
             // Category Pie / Donut Chart
             if (sortedCatEntries.isNotEmpty) ...[
@@ -524,60 +499,62 @@ class AnalyticsScreen extends ConsumerWidget {
             ],
 
             // Settings & Tools
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
+            Material(
+              color: Colors.white,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Preferences & Tools', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                  const SizedBox(height: 10),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
-                      child: const Icon(Icons.category_rounded, size: 18, color: Color(0xFF0F172A)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Preferences & Tools', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+                    const SizedBox(height: 10),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
+                        child: const Icon(Icons.category_rounded, size: 18, color: Color(0xFF0F172A)),
+                      ),
+                      title: const Text('Manage Categories', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      subtitle: const Text('Add, edit, or customize auto-categorizer rules', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesManagementScreen())),
                     ),
-                    title: const Text('Manage Categories', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    subtitle: const Text('Add, edit, or customize auto-categorizer rules', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesManagementScreen())),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
-                      child: const Icon(Icons.block_rounded, size: 18, color: Color(0xFFDC2626)),
+                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
+                        child: const Icon(Icons.block_rounded, size: 18, color: Color(0xFFDC2626)),
+                      ),
+                      title: const Text('Ignored SMS Senders', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      subtitle: const Text('Exclude spam or personal senders from sync', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IgnoredSendersScreen())),
                     ),
-                    title: const Text('Ignored SMS Senders', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    subtitle: const Text('Exclude spam or personal senders from sync', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
-                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IgnoredSendersScreen())),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
-                      child: const Icon(Icons.science_rounded, size: 18, color: Color(0xFF2563EB)),
+                    const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
+                        child: const Icon(Icons.science_rounded, size: 18, color: Color(0xFF2563EB)),
+                      ),
+                      title: const Text('SMS Parser Sandbox Tester', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      subtitle: const Text('Paste real bank SMS to debug regex accuracy', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
+                      trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
+                      onTap: () => showDialog(context: context, builder: (_) => const SmsTesterDialog()),
                     ),
-                    title: const Text('SMS Parser Sandbox Tester', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                    subtitle: const Text('Paste real bank SMS to debug regex accuracy', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8)),
-                    onTap: () => showDialog(context: context, builder: (_) => const SmsTesterDialog()),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
 

@@ -44,6 +44,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final filteredTxs = ref.watch(filteredTransactionsProvider);
     final filter = ref.watch(transactionFilterProvider);
     final categories = ref.watch(categoriesProvider);
+    final isPureManual = ref.watch(isPureManualModeProvider);
 
     // Group transactions by Date string for sticky headers
     final Map<String, List<TransactionModel>> grouped = {};
@@ -250,28 +251,60 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           Expanded(
             child: filteredTxs.isEmpty
                 ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFF1F5F9),
-                            shape: BoxShape.circle,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFF1F5F9),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              isPureManual ? Icons.edit_note_rounded : Icons.filter_alt_off_rounded,
+                              size: 36,
+                              color: const Color(0xFF94A3B8),
+                            ),
                           ),
-                          child: const Icon(Icons.filter_alt_off_rounded, size: 36, color: Color(0xFF94A3B8)),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'No Matching Transactions',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Try changing your search query or active filter chips',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Text(
+                            isPureManual ? 'No Manual Transactions' : 'No Matching Transactions',
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isPureManual
+                                ? 'You are in Pure Manual Mode.\nTap + to add a manual expense entry.'
+                                : 'Try changing your search query or active filter chips',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                          ),
+                          if (isPureManual) ...[
+                            const SizedBox(height: 16),
+                            ElevatedButton.icon(
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Add Manual Transaction'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF0F172A),
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                              ),
+                              onPressed: () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  backgroundColor: Colors.transparent,
+                                  builder: (_) => const AddTransactionBottomSheet(),
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   )
                 : ListView.builder(
