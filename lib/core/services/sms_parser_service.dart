@@ -2,7 +2,6 @@
 
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
-import '../models/transaction_model.dart';
 import '../models/category_model.dart';
 import '../models/merchant_rule_model.dart';
 
@@ -30,21 +29,8 @@ class ParsedSmsResult {
   });
 }
 
-class SmsBillAlert {
-  final String title;
-  final double amount;
-  final DateTime dueDate;
-  final String type; // 'credit_card' | 'sip' | 'bill'
-
-  SmsBillAlert({
-    required this.title,
-    required this.amount,
-    required this.dueDate,
-    required this.type,
-  });
-}
-
 class SmsParserService {
+  static const int currentParserVersion = 3;
   // ─────────────────────────────────────────────────────────────────────────
   // 1. HARD REJECTION PATTERNS (Anti-Spam, OTP, Promo Credits, Mandates)
   // ─────────────────────────────────────────────────────────────────────────
@@ -63,21 +49,45 @@ class SmsParserService {
     r'redeem\s+(?:on|for)\s+(?:rs\.?|inr|₹)|validity\s*:\s*(?:ends|till|\d+)|'
     r'expires?\s+(?:today|tomorrow|soon|in\s+\d+|on\s+\d+)|'
     r'order\s+now\s+before\s+it\s+expires|cliq\s+cash|hcash|wallet\s+balance\s+is\s+low|'
+    r'free\s+cash\s+(?:is\s+)?credited|freebies\s*\(|worth\s+rs\.?\s*\d+\+?\)\s+has\s+been\s+credited|'
     r'offer\s+can\s+unlock|unlock\s+up\s+to|pre-approved\s+limit|check\s+free\s+and\s+visit|'
+    r'loan\s+is\s+ready\s+to\s+be\s+credited|check\s+your\s+eligibility|apply\s+for\s+loan|'
+    r'simple\s+working\s+in\s+spare\s+time|recruitment\s+salary|'
+    r'withdraw\s+now\s*:?\s*(?:https?:\/\/)?bit\.ly|'
     r'successfully\s+created\s+a\s+mandate|successfully\s+revoked\s+a\s+mandate|'
     r'mandate\s+on\s+[a-zA-Z0-9\s]+for\s+a\s+frequency|frequency\s+of\s+aspresented|'
+    r'upi\s+autopay\s+(?:mandate\s+)?(?:created|registered|approved|modified)|'
+    r'mandate\s+(?:created|registered|approved)|'
+    r'automatic\s+payment\s+of\s+.*?\s+has\s+been\s+setup|autopay\s+.*?\s+has\s+been\s+setup|'
+    r'upi-?mandate\s+collect\s+request|login\s+into\s+.*?\s+to\s+authorize|'
     r'verification\s+code|authentication\s+code|one\s+time\s+password|login\s+otp|'
+    r'is\s+(?:your\s+|the\s+)?otp|otp\s+for|do\s+not\s+(?:share|disclose)\s+(?:this\s+|your\s+)?otp|use\s+otp|'
     r'failed\s+login\s+attempt|security\s+alert|consent\s+to\s+issue|'
+    r'kyc\s+(?:pending|expired|update)|re-?kyc|update\s+your\s+(?:pan|kyc|nominee)|register\s+nominee|'
+    r'cibil\s+score|credit\s+score|'
     r'portfolio\s+update|current\s+value\s*:\s*(?:rs\.?|inr|₹)|total\s+returns\s*:\s*(?:rs\.?|inr|₹)|'
-    r'refund\s+will\s+be\s+initiated|refund\s+of\s+[\d\.]+\s+neucoin|'
+    r'your\s+passbook\s+balance|is\s+being\s+sent\s+to\s+your\s+aadhaar-linked\s+bank\s+account|'
+    r'we\s+have\s+received\s+rs\.?\s*[\d,]+(?:\.\d{1,2})?\s+in\s+your\s+account.*?angel\s+one|'
+    r'refund\s+(?:of\s+.*?)?(?:has\s+been\s+|is\s+)?(?:initiated|processed)|'
+    r'refund\s+for\s+order\s+.*?\s+(?:has\s+been\s+)?processed|'
+    r'if\s+not\s+credited\s+in\s+\d+\s+days|'
+    r'initiated\s+(?:a\s+)?refund\s+of|should\s+reflect\s+in\s+\d+|'
+    r'your\s+refund\s+reference\s+number|refund\s+will\s+be\s+initiated|refund\s+of\s+[\d\.]+\s+neucoin|'
+    r'will\s+(?:be\s+credited|reflect)\s+in\s+\d+|'
     r'recharge\s+(?:now\s+)?(?:with|jio|airtel|vi)|plan\s+(?:expires?\s+soon|is\s+expiring)|'
-    r'unlimited\s+5g|has\s+requested\s+money|on\s+approving\s+the\s+request|requested\s+money\s+from\s+you|'
+    r'unlimited\s+5g|has\s+requested\s+(?:a\s+)?(?:money|payment)|requested\s+payment\s+of|'
+    r'you\s+can\s+pay\s+through\s+this\s+link|on\s+approving\s+the\s+request|requested\s+money\s+from\s+you|'
     r'reported\s+your\s+fund\s+bal|securities\s+bal\s+0|broker-bse|broker-nse)\b|'
-    r'रिचार्ज\s+करें|प्लान\s+जल्द\s+ही\s+समाप्त|अनलिमिटेड\s+5G)',
+    r'api\.whatsapp\.com|wa\.me\/|रिचार्ज\s+करें|प्लान\s+जल्द\s+ही\s+समाप्त|अनलिमिटेड\s+5G)',
     caseSensitive: false,
   );
 
   static final _phoneSenderRe = RegExp(r'^(?:\+?91)?[6-9]\d{9}$');
+  static final _promoDltSenderRe = RegExp(r'^[A-Za-z0-9]{2}-[A-Za-z0-9]+-P$', caseSensitive: false);
+  static final _urlRe = RegExp(
+    r'(?:https?:\/\/|www\.|\b[a-z0-9\-]{2,}\.(?:ly|me|io|co|pe|cc|im|in|link)\/\S+)',
+    caseSensitive: false,
+  );
 
   // Official Indian Telecom Bank / Fintech DLT Sender Headers
   static final _financialSenderRe = RegExp(
@@ -88,6 +98,7 @@ class SmsParserService {
     r'SBICRD|HDFCCRD|ICICRD|AXISCRD|KOTKBK|INDBNK|BANDHAN|UCOBNK|MAHABK|'
     r'CSFB|BARODAB|CORPBK|DENABNK|VIJBNK|ALBANK|OABANK|CRED|ONECRD|'
     r'SLICEC|UNICRD|MOBIKW|SLICEP|FIACNT|JUPITR|NSPAY|SWIGGY|ZOMATO|IRSMSa|IRSMSA|'
+    r'PAYUIB|EASEBZ|RZRPAY|RAZOR|'
     r'IPPB|UJJIVN|ESAF|JSFB|NAVIPY|EPFOHO)',
     caseSensitive: false,
   );
@@ -115,10 +126,12 @@ class SmsParserService {
 
   static final _completedDebitRe = RegExp(
     r'\b(?:has been debited|is debited|was debited|debited from|debited to|debited for|'
+    r'transferred from|amount deducted is|has succeeded|successfully processed|'
     r'spent on|spent at|spent using|paid at|paid to|payment (?:of|done|made|successful)|'
     r'purchase of|purchase at|charged to|auto-debited|auto debit|emi deducted|'
     r'withdrawn from|cash withdrawal|cash removed|emi of|emi debited|'
-    r'autopay deducted|standing instruction|si deducted|Dr\. from|Dr from|Dr\.|used for a transaction)\b',
+    r'autopay deducted|standing instruction|si deducted|Dr\. from|Dr from|Dr\.|used for a transaction)\b|'
+    r'\bsent\s+(?:rs\.?|inr|₹)\s*[\d,]+',
     caseSensitive: false,
   );
 
@@ -131,12 +144,12 @@ class SmsParserService {
   );
 
   static final _debitVerbRe = RegExp(
-    r'\b(?:debited|debit|spent|paid|withdrawn|purchase|deducted|charged|payment of|sent|transferred out|cash withdrawal|used at|paid to|sent to|Dr\.|Dr|loaded with|autopay|debited for|debited by)\b',
+    r'\b(?:debited|debit|spent|paid|withdrawn|purchase|deducted|charged|payment of|sent|transferred from|transferred out|cash withdrawal|used at|paid to|sent to|succeeded|Dr\.|Dr|loaded with|autopay|debited for|debited by)\b',
     caseSensitive: false,
   );
 
   static final _creditVerbRe = RegExp(
-    r'\b(?:credited|credit(?:ed)?\s+(?:to|with|from|in)|received|refund|deposited|added\s+to|reward(?:s)?\s+(?:credited|received)|reversal|transferred\s+to\s+your|salary|stipend|dividend|Credited to|credited with|Cr\.|Cr)\b',
+    r'\b(?:credited|credit(?:ed)?\s+(?:to|with|from|in)|received|refund|deposited|added\s+to|reward(?:s)?\s+(?:credited|received)|reversal|transferred\s+to\s+your|salary\s+(?:credited|deposited)|stipend|dividend|Credited to|credited with|Cr\.|Cr)\b',
     caseSensitive: false,
   );
 
@@ -195,7 +208,11 @@ class SmsParserService {
     r'valid\s+(?:till|until|upto|through)|validity|'
     r'voucher\s+code|coupon\s+code|promo\s+code|use\s+code|'
     r'pre-approved|pre\s+approved|you\s+(?:are\s+)?(?:pre-)?approved|'
-    r'loan\s+(?:offer|approved|eligible)|'
+    r'limit\s+(?:enhancement|increase|upgrade)|credit\s+limit\s+(?:up\s+to|of)|'
+    r'convert\s+(?:your\s+)?(?:purchases?|spends?|bill)\s+(?:in)?to\s+emi|'
+    r'emi\s+starts?\s+at|no\s+cost\s+emi|avail\s+emi|'
+    r'loan\s+(?:offer|approved|eligible)|instant\s+loan|personal\s+loan|apply\s+(?:now|today)\s+for|'
+    r'reward\s+points|cashback\s+awaits|claim\s+now|'
     r'upgrade\s+(?:now|your|to)|'
     r'rummy|poker|fantasy|dream11|ludo|cricket\s+league|'
     r'click\s+(?:here|now|to)|tap\s+(?:here|to)|'
@@ -204,10 +221,19 @@ class SmsParserService {
     caseSensitive: false,
   );
 
+  static final _futureDebitNoticeRe = RegExp(
+    r'\b(?:will\s+be\s+(?:auto-?)?(?:debited|deducted|charged)|'
+    r'to\s+be\s+(?:auto-?)?(?:debited|deducted)|'
+    r'upcoming\s+(?:auto-?debit|emi|sip|mandate|payment)|'
+    r'scheduled\s+(?:for|on)\s+\d)\b',
+    caseSensitive: false,
+  );
+
   static final _futureCreditRe = RegExp(
-    r'\b(?:will\s+be\s+(?:credited|added|transferred|refunded|reversed|due)|'
-    r'shall\s+be\s+(?:credited|added)|'
-    r'to\s+be\s+credited|'
+    r'\b(?:will\s+be\s+(?:auto-?)?(?:credited|debited|added|transferred|refunded|reversed|due|deducted)|'
+    r'shall\s+be\s+(?:credited|debited|added)|'
+    r'to\s+be\s+(?:credited|debited)|'
+    r'scheduled\s+(?:for|on)|upcoming\s+(?:auto-?debit|emi|sip|mandate|payment)|'
     r'(?:payment|amount|total)\s+(?:due|outstanding|payable)\s+(?:is|of|on)|'
     r'minimum\s+(?:amount\s+)?due|total\s+outstanding|'
     r'(?:get|earn|receive|avail)\s+(?:rs\.?|inr|₹)?\s*[\d,]+(?:\.\d{1,2})?\s*(?:cashback|reward|bonus|back))\b',
@@ -218,9 +244,9 @@ class SmsParserService {
     r'\b(?:(?:pay|clear)\s+(?:now|before|by|today)\s+to\s+avoid|'
     r'to\s+avoid\s+(?:late\s+fee|interest|penalty|charges)|'
     r'interest\s+(?:charges?|will\s+be|may\s+be)|'
-    r'total\s+amount\s+due|outstanding\s+(?:amount|balance|dues?)|'
+    r'total\s+amount\s+due|total\s+amt\s+due|min(?:imum)?\s+amt\s+due|outstanding\s+(?:amount|balance|dues?)|'
     r'bill\s+(?:statement|summary|generated|for\s+the\s+period)|'
-    r'statement\s+(?:generated|for|of)|'
+    r'e-?statement\s+(?:is\s+ready|generated|for|of)|statement\s+(?:is\s+ready|generated|for|of)|'
     r'due\s+(?:amount|date|on|by)\s+(?:is|:)?\s*(?:Rs\.?|INR|₹)?\s*[\d,]+|'
     r'your\s+(?:credit\s+card\s+)?(?:bill|statement|dues?)\s+(?:of|for|is))\b',
     caseSensitive: false,
@@ -241,20 +267,31 @@ class SmsParserService {
     DateTime? smsDate,
     List<MerchantRuleModel>? userRules,
   }) {
-    if (!isFinancialSms(body, sender: sender)) {
+    final trimmedBody = body.trim();
+    if (trimmedBody.isEmpty) {
+      return ParsedSmsResult(
+        hash: _buildHash('', sender: sender, date: smsDate),
+        isFinancial: false,
+      );
+    }
+
+    final intent = _evaluateIntentConfidence(body, sender: sender);
+    if (!intent.isFinancial) {
       final hash = _buildHash(body, sender: sender, date: smsDate);
       return ParsedSmsResult(hash: hash, isFinancial: false);
     }
 
     final amount = extractAmount(body);
-    if (amount == null || amount <= 0) {
+    if (amount == null || !amount.isFinite || amount <= 0) {
       final hash = _buildHash(body, sender: sender, date: smsDate);
       return ParsedSmsResult(hash: hash, isFinancial: false);
     }
 
     final type = extractType(body);
     final account = extractAccount(body);
-    final date = extractDate(body) ?? smsDate ?? DateTime.now();
+    final extractedDate = extractDate(body, smsDate: smsDate);
+    final date = extractedDate ?? smsDate ?? DateTime.now();
+    final hasExplicitTime = _timeRe.hasMatch(body) || extractedDate == null;
     final avlBal = extractAvailableBalance(body);
     final refId = extractReferenceId(body);
 
@@ -277,13 +314,15 @@ class SmsParserService {
       body,
       sender: sender,
       date: date,
+      hasExplicitTime: hasExplicitTime,
       amount: amount,
       type: type,
       account: account,
       refId: refId,
     );
 
-    final needsReview = merchant == null ||
+    final needsReview = intent.isBorderline ||
+        merchant == null ||
         merchant.trim().isEmpty ||
         merchant.toLowerCase() == 'other expense' ||
         merchant.toLowerCase() == 'bank transfer / upi' ||
@@ -302,55 +341,12 @@ class SmsParserService {
     );
   }
 
-  SmsBillAlert? extractBillAlert(String body, {String? sender, DateTime? smsDate}) {
-    final lower = body.toLowerCase();
-    final hasDueKeyword = lower.contains('due date') ||
-        lower.contains('payment due') ||
-        lower.contains('due on') ||
-        lower.contains('total amount due') ||
-        lower.contains('bill due');
-
-    final hasSipKeyword = lower.contains('sip') ||
-        lower.contains('mutual fund') ||
-        lower.contains('e-mandate') ||
-        lower.contains('autopay scheduled');
-
-    if (!hasDueKeyword && !hasSipKeyword) return null;
-
-    final amount = extractAmount(body);
-    if (amount == null || amount <= 0) return null;
-
-    final date = extractDate(body) ?? smsDate ?? DateTime.now();
-    final now = DateTime.now();
-
-    if (date.isBefore(now.subtract(const Duration(days: 1))) || date.isAfter(now.add(const Duration(days: 30)))) {
-      return null;
-    }
-
-    String title = 'Upcoming Bill Due';
-    String alertType = 'bill';
-
-    if (hasSipKeyword) {
-      title = 'SIP Investment Scheduled';
-      alertType = 'sip';
-    } else if (lower.contains('card') || lower.contains('credit card') || (sender != null && sender.contains('CRD'))) {
-      title = 'Credit Card Bill Due';
-      alertType = 'credit_card';
-    }
-
-    return SmsBillAlert(
-      title: title,
-      amount: amount,
-      dueDate: date,
-      type: alertType,
-    );
-  }
-
   double? extractAvailableBalance(String body) {
     final match = _avlBalRe.firstMatch(body);
-    if (match == null) return null;
-    final raw = match.group(1)!.replaceAll(',', '');
-    return double.tryParse(raw);
+    final rawGroup = match?.group(1);
+    if (rawGroup == null) return null;
+    final val = double.tryParse(rawGroup.replaceAll(',', ''));
+    return (val != null && val.isFinite && val >= 0) ? val : null;
   }
 
   String? extractReferenceId(String body) {
@@ -363,34 +359,197 @@ class SmsParserService {
   // ─────────────────────────────────────────────────────────────────────────
 
   bool isFinancialSms(String body, {String? sender}) {
-    if (sender != null && _phoneSenderRe.hasMatch(sender.trim())) return false;
-    if (_declinedRe.hasMatch(body)) return false;
-    if (_promoCreditOrMandateRe.hasMatch(body)) return false;
-    if (_billStatementRe.hasMatch(body)) return false;
-    if (_conditionalAmountRe.hasMatch(body)) return false;
+    return _evaluateIntentConfidence(body, sender: sender).isFinancial;
+  }
+
+  ({bool isFinancial, bool isBorderline}) _evaluateIntentConfidence(
+    String body, {
+    String? sender,
+  }) {
+    final trimmedSender = sender?.trim();
+    if (trimmedSender != null && _phoneSenderRe.hasMatch(trimmedSender)) {
+      return (isFinancial: false, isBorderline: false);
+    }
+    if (_declinedRe.hasMatch(body)) return (isFinancial: false, isBorderline: false);
+    if (_promoCreditOrMandateRe.hasMatch(body)) return (isFinancial: false, isBorderline: false);
+    if (_billStatementRe.hasMatch(body)) return (isFinancial: false, isBorderline: false);
+    if (_futureDebitNoticeRe.hasMatch(body)) return (isFinancial: false, isBorderline: false);
+    if (_conditionalAmountRe.hasMatch(body)) return (isFinancial: false, isBorderline: false);
 
     final hasCompletedDebit = _completedDebitRe.hasMatch(body);
     final hasCompletedCredit = _completedCreditRe.hasMatch(body);
-    final hasAccountOrRef = _accountRe.hasMatch(body) || _accountFallbackRe.hasMatch(body) || _refIdExtractorRe.hasMatch(body) || _avlBalRe.hasMatch(body);
+    final hasAccount = _accountRe.hasMatch(body) || _accountFallbackRe.hasMatch(body);
+    final hasRef = _refIdExtractorRe.hasMatch(body) || _txnRefScoreRe.hasMatch(body);
+    final hasAvlBal = _avlBalRe.hasMatch(body);
+    final hasAccountOrRef = hasAccount || hasRef || hasAvlBal;
+    final hasStrongBankProof = (hasCompletedDebit || hasCompletedCredit) && hasAccountOrRef;
+
+    // TRAI DLT Promotional (-P) headers: only allow if there is unmistakable ledger proof
+    // and no promotional trigger or link.
+    final isPromoDltSender = trimmedSender != null && _promoDltSenderRe.hasMatch(trimmedSender);
+    if (isPromoDltSender && (!(hasStrongBankProof && hasAccount) || _promoTriggerRe.hasMatch(body))) {
+      return (isFinancial: false, isBorderline: false);
+    }
 
     // If future credit phrasing exists and there is NO completed action, reject it
     if (_futureCreditRe.hasMatch(body) && !hasCompletedDebit && !hasCompletedCredit) {
-      return false;
+      return (isFinancial: false, isBorderline: false);
     }
 
     // If promo triggers exist but we have solid proof of a completed transaction on an account, keep it
-    if (_promoTriggerRe.hasMatch(body)) {
-      if (!((hasCompletedDebit || hasCompletedCredit) && hasAccountOrRef)) {
-        return false;
-      }
+    if (_promoTriggerRe.hasMatch(body) && !hasStrongBankProof) {
+      return (isFinancial: false, isBorderline: false);
     }
 
-    final isOfficialSender = sender != null && _financialSenderRe.hasMatch(sender.trim());
+    final hasUrl = _urlRe.hasMatch(body);
+    if (hasUrl && !hasStrongBankProof) {
+      return (isFinancial: false, isBorderline: false);
+    }
 
-    if (!_hasAmountRe.hasMatch(body)) return false;
+    final isOfficialSender = trimmedSender != null && _financialSenderRe.hasMatch(trimmedSender);
 
-    final score = _contextScore(body, isOfficialSender: isOfficialSender);
-    return score >= (isOfficialSender ? 1 : 20);
+    if (!_hasAmountRe.hasMatch(body)) return (isFinancial: false, isBorderline: false);
+
+    final hasActionVerb = hasCompletedDebit ||
+        hasCompletedCredit ||
+        _debitVerbRe.hasMatch(body) ||
+        _creditVerbRe.hasMatch(body);
+    if (!hasActionVerb) return (isFinancial: false, isBorderline: false);
+
+    final structuralScore = _contextScore(body, isOfficialSender: isOfficialSender);
+    final nlpScore = _microNlpScore(
+      body,
+      isOfficialSender: isOfficialSender,
+      hasUrl: hasUrl,
+      hasAccountOrRef: hasAccountOrRef,
+    );
+    final totalScore = structuralScore + nlpScore;
+    final threshold = isOfficialSender ? 30 : 48;
+
+    if (totalScore < threshold) {
+      return (isFinancial: false, isBorderline: false);
+    }
+
+    // Flag borderline / unseen templates for quick user confirmation in the review strip
+    final isBorderline = !isOfficialSender && !hasAccountOrRef && totalScore < 85;
+    return (isFinancial: true, isBorderline: isBorderline);
+  }
+
+  static const Map<String, int> _positiveLexicon = {
+    'debited': 24,
+    'credited': 24,
+    'spent': 20,
+    'withdrawn': 22,
+    'deducted': 18,
+    'paid': 12,
+    'received': 12,
+    'loaded': 14,
+    'avlbal': 28,
+    'avlbl': 24,
+    'vpa': 22,
+    'utr': 24,
+    'rrn': 24,
+    'imps': 22,
+    'neft': 22,
+    'rtgs': 22,
+    'upi': 14,
+    'acct': 20,
+    'atm': 14,
+    'pos': 12,
+    'ecom': 12,
+    'mandate': -16,
+  };
+
+  static const Map<String, int> _negativeLexicon = {
+    'otp': -45,
+    'verification': -35,
+    'code': -18,
+    'login': -24,
+    'password': -36,
+    'win': -28,
+    'winner': -35,
+    'prize': -38,
+    'lottery': -45,
+    'congratulations': -26,
+    'lucky': -28,
+    'free': -20,
+    'freebies': -35,
+    'cashback': -18,
+    'discount': -28,
+    'offer': -22,
+    'off': -14,
+    'sale': -24,
+    'deal': -22,
+    'voucher': -28,
+    'coupon': -28,
+    'promo': -24,
+    'bonus': -20,
+    'loan': -30,
+    'eligible': -30,
+    'eligibility': -32,
+    'apply': -24,
+    'unlock': -28,
+    'claim': -30,
+    'withdraw': -26,
+    'kyc': -34,
+    'cibil': -40,
+    'expires': -24,
+    'expiring': -24,
+    'hurry': -35,
+    'today': -6,
+    'recharge': -26,
+    'unlimited': -26,
+    'validity': -24,
+    'click': -24,
+    'tap': -20,
+    'download': -24,
+    'install': -28,
+    'whatsapp': -32,
+    'telegram': -35,
+    'shop': -20,
+    'salary': -8,
+    'recruitment': -40,
+    'spare': -16,
+  };
+
+  static final _tokenSplitRe = RegExp(r'[^a-z0-9/]+');
+  static final _positiveBigramRe = RegExp(
+    r'\b(?:available balance|total bal|avl bal|net bal|closing bal|not you\?|block card|a/c|dr\.|cr\.)\b',
+    caseSensitive: false,
+  );
+  static final _negativeBigramRe = RegExp(
+    r'\b(?:spare time|part time|work from home|pre-approved|order now|check now|apply now|shop now|claim now|click here|tap here)\b',
+    caseSensitive: false,
+  );
+
+  int _microNlpScore(
+    String body, {
+    required bool isOfficialSender,
+    required bool hasUrl,
+    required bool hasAccountOrRef,
+  }) {
+    final lower = body.toLowerCase();
+    final seen = <String>{};
+    int score = 0;
+
+    for (final rawToken in lower.split(_tokenSplitRe)) {
+      if (rawToken.length < 2 || !seen.add(rawToken)) continue;
+      final pos = _positiveLexicon[rawToken];
+      if (pos != null) score += pos;
+      final neg = _negativeLexicon[rawToken];
+      if (neg != null) score += neg;
+    }
+
+    score += _positiveBigramRe.allMatches(lower).length * 16;
+    score -= _negativeBigramRe.allMatches(lower).length * 28;
+
+    if (hasUrl && !isOfficialSender && !hasAccountOrRef) {
+      score -= 45;
+    } else if (hasUrl && !hasAccountOrRef) {
+      score -= 20;
+    }
+
+    return score.clamp(-120, 120);
   }
 
   int _contextScore(String body, {bool isOfficialSender = false}) {
@@ -412,16 +571,18 @@ class SmsParserService {
     // 1. Try strict amount regex first
     final strictMatch = _strictAmountRe.firstMatch(body);
     if (strictMatch != null) {
-      final raw = (strictMatch.group(1) ?? strictMatch.group(2))!.replaceAll(',', '');
-      final val = double.tryParse(raw);
-      if (val != null && val > 0) return val;
+      final raw = (strictMatch.group(1) ?? strictMatch.group(2))?.replaceAll(',', '');
+      final val = raw != null ? double.tryParse(raw) : null;
+      if (val != null && val.isFinite && val > 0) return val;
     }
 
     // 2. Fallback to general amount regex
     final match = _amountRe.firstMatch(body);
-    if (match == null) return null;
-    var raw = match.group(1)!.replaceAll(',', '').replaceAll(RegExp(r'^[A-Za-z\s]+'), '');
-    return double.tryParse(raw);
+    final rawGroup = match?.group(1);
+    if (rawGroup == null) return null;
+    final raw = rawGroup.replaceAll(',', '').replaceAll(RegExp(r'^[A-Za-z\s]+'), '');
+    final val = double.tryParse(raw);
+    return (val != null && val.isFinite && val > 0) ? val : null;
   }
 
   String extractType(String body) {
@@ -525,12 +686,17 @@ class SmsParserService {
 
     // 4. Multi-Preposition Targeted Extraction
     final targetedPatterns = [
+      // PayU / Gateway: "done for Hardcastle Restaurants Pvt Ltd has succeeded"
+      RegExp(r"\bdone\s+for\s+([A-Za-z0-9 .&\-']{2,50}?)\s+(?:has\s+succeeded|successfully)", caseSensitive: false),
       // "at STORE" e.g. "at ZARA MUMBAI", "at RELIANCE RETAIL", "at CHAI POINT"
       RegExp(r"\bat\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|via\s+|using\s+|from\s+|with\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
-      // "to VPA" or "towards VPA"
+      // "to VPA" / "Cr. to <vpa>" / "credited to <vpa>"
+      RegExp(r"\b(?:to\s+VPA|towards\s+VPA|Cr\.\s+to|credited\s+to\s+(?:VPA\s+)?)\s*([A-Za-z0-9.\-_]+@[A-Za-z0-9.\-_]+)", caseSensitive: false),
       RegExp(r"\b(?:to\s+VPA|towards\s+VPA|Cr\.\s+to|credited\s+to\s+VPA)\s+([A-Za-z0-9.\-_@]+)", caseSensitive: false),
       // "transfer to" / "transferred to"
       RegExp(r"\b(?:transfer\s+to|transferred\s+to|trf\s+to)\s+([A-Za-z0-9.\-_@]+)", caseSensitive: false),
+      // "to <VPA>" before generic store extraction so @handles are not truncated
+      RegExp(r"\bto\s+([A-Za-z0-9.\-_]+@[A-Za-z0-9.\-_]+)", caseSensitive: false),
       // "towards STORE"
       RegExp(r"\btowards\s+([A-Za-z0-9 .&\-']{2,40}?)(?:\s+(?:on\s+\d|via\s+|using\s+|from\s+|Ref|Txn|Avl|Avail|Bal|$)|[\.,;\n]|$)", caseSensitive: false),
       // "paid to STORE" / "payment to STORE" / "sent to STORE"
@@ -587,6 +753,8 @@ class SmsParserService {
       if (upSender.contains('OLA') && !upSender.contains('POLAR')) return 'Ola Cabs';
       // Only match CRED if sender is explicitly CRED and not credit cards like SBICRD / HDFCCRD
       if (upSender.contains('CRED') && !upSender.contains('CRD')) return 'CRED';
+      if (upSender.contains('EASEBZ')) return 'Easebuzz Payment';
+      if (upSender.contains('PAYU')) return 'PayU Merchant';
     }
 
     return extractType(body) == 'credit' ? 'Inward Transfer' : 'Bank Transfer / UPI';
@@ -655,6 +823,13 @@ class SmsParserService {
     if (lower.contains('innovativeretail') || lower.contains('bigbasket')) return 'BigBasket';
     if (lower.contains('uber')) return 'Uber';
     if (lower.contains('ola') && !lower.contains('bolaare')) return 'Ola Cabs';
+    if (lower.contains('ccbillpay')) return 'Credit Card Bill Pay';
+    if (lower.contains('bdpg2.ir') || lower.contains('irctc')) return 'IRCTC';
+    if (lower.contains('railsbiupi')) return 'Indian Railway';
+    if (lower.contains('amzn')) return 'Amazon';
+    if (lower.contains('flipkart')) return 'Flipkart';
+    if (lower.contains('myntra')) return 'Myntra';
+    if (lower.contains('ajio')) return 'AJIO';
 
     if (lower.contains('paytmqr') || (lower.contains('@pty') && !lower.contains('@ptaxis'))) {
       return 'Paytm Merchant (QR)';
@@ -669,6 +844,9 @@ class SmsParserService {
     if (lower.contains('@okbizaxis') || lower.contains('gpay-')) {
       return 'Google Pay Merchant';
     }
+    if (lower.contains('@yesbank') && RegExp(r'^mab\d').hasMatch(lower)) {
+      return 'YesBank Merchant (QR)';
+    }
     if (lower.contains('rapl') || lower.contains('rapido')) {
       final phoneMatch = RegExp(r'^(\d{6,12})@').firstMatch(cleanVpa);
       if (phoneMatch != null) {
@@ -682,8 +860,8 @@ class SmsParserService {
       return 'Mumbai Metro / NCMC';
     }
 
-    // Phone number VPA e.g. 7016914293@ptaxis -> UPI (••4293)
-    final phoneMatch = RegExp(r'^(\d{6,12})@').firstMatch(cleanVpa);
+    // Phone number / numeric VPA e.g. 7016914293@ptaxis or 1000210201000379.9152211066@idbi -> UPI (••4293)
+    final phoneMatch = RegExp(r'(?:^|\.)(\d{6,16})@').firstMatch(cleanVpa);
     if (phoneMatch != null) {
       final digits = phoneMatch.group(1)!;
       final last4 = digits.length >= 4 ? digits.substring(digits.length - 4) : digits;
@@ -724,7 +902,7 @@ class SmsParserService {
     caseSensitive: false,
   );
 
-  DateTime? extractDate(String body) {
+  DateTime? extractDate(String body, {DateTime? smsDate}) {
     int? hour, minute, second;
     final timeMatch = _timeRe.firstMatch(body);
     if (timeMatch != null) {
@@ -740,14 +918,25 @@ class SmsParserService {
       if (minute != null && (minute > 59 || minute < 0)) minute = null;
     }
 
+    DateTime buildDate(int year, int month, int day) {
+      if (hour == null &&
+          smsDate != null &&
+          smsDate.year == year &&
+          smsDate.month == month &&
+          smsDate.day == day) {
+        return DateTime(year, month, day, smsDate.hour, smsDate.minute, smsDate.second);
+      }
+      return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
+    }
+
     final mMatch = _dateMonthRe.firstMatch(body);
     if (mMatch != null) {
       final day = int.tryParse(mMatch.group(1)!);
       final month = _monthFromAbbr(mMatch.group(2)!);
       final yearRaw = int.tryParse(mMatch.group(3)!) ?? DateTime.now().year;
       final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
-      if (day != null && month != null) {
-        return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
+      if (day != null && month != null && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
+        return buildDate(year, month, day);
       }
     }
 
@@ -757,8 +946,8 @@ class SmsParserService {
       final day = int.tryParse(mfMatch.group(2)!);
       final yearRaw = int.tryParse(mfMatch.group(3)!) ?? DateTime.now().year;
       final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
-      if (day != null && month != null) {
-        return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
+      if (day != null && month != null && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
+        return buildDate(year, month, day);
       }
     }
 
@@ -768,8 +957,8 @@ class SmsParserService {
       final month = int.tryParse(dMatch.group(2)!);
       final yearRaw = int.tryParse(dMatch.group(3)!) ?? DateTime.now().year;
       final year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
-      if (day != null && month != null && month <= 12 && day <= 31) {
-        return DateTime(year, month, day, hour ?? 0, minute ?? 0, second ?? 0);
+      if (day != null && month != null && month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 2000 && year <= 2100) {
+        return buildDate(year, month, day);
       }
     }
 
@@ -816,7 +1005,7 @@ class SmsParserService {
     }
 
     if (haystack.contains('groww') || haystack.contains('zerodha') || haystack.contains('mutual fund') || haystack.contains('sip') || haystack.contains('upstox') || haystack.contains('smallcase')) {
-      final invCat = _findCategoryByName(categories, 'Investments & SIP');
+      final invCat = _findCategoryByName(categories, 'Investments & Finance') ?? _findCategoryByName(categories, 'Investments & SIP');
       if (invCat != null) return invCat.id;
     }
 
@@ -840,7 +1029,22 @@ class SmsParserService {
       if (shopCat != null) return shopCat.id;
     }
 
-    final otherCat = _findCategoryByName(categories, 'Other & Miscellaneous');
+    // Match user-created custom categories first, then default category keywords
+    final orderedCats = [
+      ...categories.where((c) => !c.isDefault),
+      ...categories.where((c) => c.isDefault),
+    ];
+    for (final cat in orderedCats) {
+      if (cat.name.toLowerCase() == 'other' || cat.keywords.isEmpty) continue;
+      for (final kw in cat.keywords) {
+        final cleanKw = kw.trim().toLowerCase();
+        if (cleanKw.isNotEmpty && haystack.contains(cleanKw)) {
+          return cat.id;
+        }
+      }
+    }
+
+    final otherCat = _findCategoryByName(categories, 'Other') ?? _findCategoryByName(categories, 'Other & Miscellaneous');
     return otherCat?.id;
   }
 
@@ -860,19 +1064,23 @@ class SmsParserService {
     String body, {
     String? sender,
     DateTime? date,
+    bool hasExplicitTime = true,
     double? amount,
     String? type,
     String? account,
     String? refId,
   }) {
-    if (refId != null && refId.isNotEmpty && refId.length >= 4) {
+    if (refId != null && refId.isNotEmpty && refId.length >= 6) {
       return sha256.convert(utf8.encode('RRN_${refId.trim().toUpperCase()}')).toString();
     }
 
     if (amount != null && type != null && date != null) {
-      final secondPrecision = '${date.year}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}_${date.hour.toString().padLeft(2, '0')}${date.minute.toString().padLeft(2, '0')}${date.second.toString().padLeft(2, '0')}';
+      final amountPaise = (amount * 100).round();
+      final dateKey = hasExplicitTime
+          ? '${date.year}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}_${date.hour.toString().padLeft(2, '0')}${date.minute.toString().padLeft(2, '0')}${date.second.toString().padLeft(2, '0')}'
+          : '${date.year}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}';
       final acc = account ?? 'NOACC';
-      return sha256.convert(utf8.encode('TXN_${amount.toStringAsFixed(2)}_${type}_${acc}_$secondPrecision')).toString();
+      return sha256.convert(utf8.encode('TXN_${amountPaise}_${type}_${acc}_$dateKey')).toString();
     }
 
     return sha256.convert(utf8.encode(body.trim().toLowerCase())).toString();

@@ -29,7 +29,10 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
   void initState() {
     super.initState();
     final init = widget.initialTransaction;
-    _amountController = TextEditingController(text: init != null ? init.amount.toStringAsFixed(0) : '');
+    final formattedAmount = init == null
+        ? ''
+        : (init.amount % 1 == 0 ? init.amount.toStringAsFixed(0) : init.amount.toStringAsFixed(2));
+    _amountController = TextEditingController(text: formattedAmount);
     _merchantController = TextEditingController(text: init?.merchant ?? '');
     _noteController = TextEditingController(text: init?.note ?? '');
     if (init != null) {
@@ -59,25 +62,73 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
     }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final amount = double.parse(_amountController.text.trim());
+    final newAmountPaise = (amount * 100).round();
     final merchant = _merchantController.text.trim().isEmpty ? null : _merchantController.text.trim();
     final note = _noteController.text.trim().isEmpty ? null : _noteController.text.trim();
 
-    if (widget.initialTransaction != null) {
-      final updated = widget.initialTransaction!.copyWith(
-        amount: amount,
+    final init = widget.initialTransaction;
+    if (init != null) {
+      int? nextMySharePaise = init.mySharePaise;
+      bool clearMyShare = false;
+
+      if (init.id != null && init.isSplit) {
+        final linkedSumPaise = await ref.read(udhaariDaoProvider).getLinkedSplitSumPaise(init.id!);
+        if (linkedSumPaise > 0) {
+          if (_type != TransactionType.debit || newAmountPaise < linkedSumPaise) {
+            if (!mounted) return;
+            final shouldClear = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                title: const Text('Clear Existing Split?', style: TextStyle(fontWeight: FontWeight.w800)),
+                content: Text(
+                  _type != TransactionType.debit
+                      ? 'This expense currently has ₹${(linkedSumPaise / 100.0).toStringAsFixed(0)} in linked splits. Switching to credit will remove the split links.'
+                      : 'The new amount (₹${(newAmountPaise / 100.0).toStringAsFixed(0)}) is less than the ₹${(linkedSumPaise / 100.0).toStringAsFixed(0)} already split with others. Clear the split and save?',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+                    child: const Text('Reset Split & Save'),
+                  ),
+                ],
+              ),
+            );
+            if (shouldClear != true) return;
+            await ref.read(transactionsProvider.notifier).clearSplit(init.id!);
+            clearMyShare = true;
+            nextMySharePaise = null;
+          } else {
+            nextMySharePaise = newAmountPaise - linkedSumPaise;
+          }
+        } else {
+          clearMyShare = true;
+          nextMySharePaise = null;
+        }
+      }
+
+      final updated = init.copyWith(
+        amountPaise: newAmountPaise,
+        mySharePaise: nextMySharePaise,
+        clearMyShare: clearMyShare,
         type: _type,
         categoryId: _selectedCategoryId,
         merchant: merchant,
         note: note,
         date: _selectedDate,
       );
-      ref.read(transactionsProvider.notifier).updateTransaction(updated);
+      await ref.read(transactionsProvider.notifier).updateTransaction(updated);
     } else {
-      ref.read(transactionsProvider.notifier).addManualTransaction(
+      await ref.read(transactionsProvider.notifier).addManualTransaction(
             amount: amount,
             type: _type,
             categoryId: _selectedCategoryId,
@@ -87,6 +138,7 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
           );
     }
 
+    if (!mounted) return;
     Navigator.of(context).pop();
   }
 
@@ -221,7 +273,8 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
                 ),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) return 'Enter amount';
-                  if (double.tryParse(val.trim()) == null) return 'Enter valid amount';
+                  final parsed = double.tryParse(val.trim());
+                  if (parsed == null || parsed <= 0) return 'Enter valid amount > 0';
                   return null;
                 },
               ),

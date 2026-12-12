@@ -1,12 +1,27 @@
 // lib/features/transactions/transactions_screen.dart
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../core/models/category_model.dart';
 import '../../core/models/transaction_model.dart';
 import '../../core/providers/expense_providers.dart';
 import '../../widgets/transaction_item_tile.dart';
 import '../manual_entry/add_transaction_dialog.dart';
+
+sealed class _TxListRow {}
+
+class _DateHeaderRow extends _TxListRow {
+  final DateTime date;
+  final double dayDebit;
+  _DateHeaderRow(this.date, this.dayDebit);
+}
+
+class _TxItemRow extends _TxListRow {
+  final TransactionModel transaction;
+  _TxItemRow(this.transaction);
+}
 
 class TransactionsScreen extends ConsumerStatefulWidget {
   const TransactionsScreen({super.key});
@@ -17,9 +32,15 @@ class TransactionsScreen extends ConsumerStatefulWidget {
 
 class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  static final DateFormat _keyDateFmt = DateFormat('yyyy-MM-dd');
+  static final DateFormat _shortDateFmt = DateFormat('d MMM');
+  static final DateFormat _fullDateFmt = DateFormat('EEEE, d MMMM yyyy');
+  static final NumberFormat _currencyFmt = NumberFormat('#,##,###');
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -31,11 +52,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final check = DateTime(date.year, date.month, date.day);
 
     if (check == today) {
-      return 'Today, ${DateFormat('d MMM').format(date)}';
+      return 'Today, ${_shortDateFmt.format(date)}';
     } else if (check == yesterday) {
-      return 'Yesterday, ${DateFormat('d MMM').format(date)}';
+      return 'Yesterday, ${_shortDateFmt.format(date)}';
     } else {
-      return DateFormat('EEEE, d MMMM yyyy').format(date);
+      return _fullDateFmt.format(date);
     }
   }
 
@@ -46,14 +67,37 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     final categories = ref.watch(categoriesProvider);
     final isPureManual = ref.watch(isPureManualModeProvider);
 
-    // Group transactions by Date string for sticky headers
-    final Map<String, List<TransactionModel>> grouped = {};
-    for (final tx in filteredTxs) {
-      final key = DateFormat('yyyy-MM-dd').format(tx.date);
-      grouped.putIfAbsent(key, () => []).add(tx);
-    }
+    final Map<int, CategoryModel> categoryMap = {
+      for (final c in categories)
+        if (c.id != null) c.id!: c,
+    };
 
-    final groupKeys = grouped.keys.toList();
+    // Flatten date headers and transaction items for O(viewport) lazy rendering
+    final rows = <_TxListRow>[];
+    String? currentDayKey;
+    int headerIndex = -1;
+    double currentDayDebit = 0.0;
+    DateTime? currentDayDate;
+
+    for (final tx in filteredTxs) {
+      final key = _keyDateFmt.format(tx.date);
+      if (key != currentDayKey) {
+        if (headerIndex != -1 && currentDayDate != null) {
+          rows[headerIndex] = _DateHeaderRow(currentDayDate, currentDayDebit);
+        }
+        currentDayKey = key;
+        currentDayDate = tx.date;
+        currentDayDebit = tx.isDebit ? tx.amount : 0.0;
+        headerIndex = rows.length;
+        rows.add(_DateHeaderRow(tx.date, currentDayDebit));
+      } else if (tx.isDebit) {
+        currentDayDebit += tx.amount;
+      }
+      rows.add(_TxItemRow(tx));
+    }
+    if (headerIndex != -1 && currentDayDate != null) {
+      rows[headerIndex] = _DateHeaderRow(currentDayDate, currentDayDebit);
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FA),
@@ -104,13 +148,21 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 TextField(
                   controller: _searchController,
                   onChanged: (val) {
-                    ref.read(transactionFilterProvider.notifier).state = filter.copyWith(searchQuery: val);
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+                      if (!mounted) return;
+                      final latest = ref.read(transactionFilterProvider);
+                      ref.read(transactionFilterProvider.notifier).state = latest.copyWith(
+                        searchQuery: val,
+                        clearSearch: val.isEmpty,
+                      );
+                    });
                   },
                   decoration: InputDecoration(
                     hintText: 'Search merchant, note, or amount...',
                     hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
                     prefixIcon: const Icon(Icons.search_rounded, size: 20, color: Color(0xFF64748B)),
-                    suffixIcon: _searchController.text.isNotEmpty
+                    suffixIcon: (filter.searchQuery?.isNotEmpty ?? false)
                         ? IconButton(
                             icon: const Icon(Icons.clear_rounded, size: 18, color: Color(0xFF64748B)),
                             onPressed: () {
@@ -146,10 +198,10 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     children: [
                       _FilterChip(
                         label: 'All (${filteredTxs.length})',
-                        isSelected: filter.type == null && filter.categoryId == null && filter.isReimbursable != true && filter.isOwedByFriend != true,
+                        isSelected: filter.type == null && filter.categoryId == null,
                         onTap: () {
                           ref.read(transactionFilterProvider.notifier).state =
-                              filter.copyWith(clearType: true, clearCategory: true, clearReimbursable: true, clearOwed: true);
+                              filter.copyWith(clearType: true, clearCategory: true);
                         },
                       ),
                       const SizedBox(width: 8),
@@ -171,28 +223,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                           ref.read(transactionFilterProvider.notifier).state = filter.copyWith(
                             type: TransactionType.credit,
                             clearType: filter.type == TransactionType.credit,
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _FilterChip(
-                        label: '💼 Reimbursable',
-                        isSelected: filter.isReimbursable == true,
-                        onTap: () {
-                          ref.read(transactionFilterProvider.notifier).state = filter.copyWith(
-                            isReimbursable: true,
-                            clearReimbursable: filter.isReimbursable == true,
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      _FilterChip(
-                        label: '👥 Owed by Friend',
-                        isSelected: filter.isOwedByFriend == true,
-                        onTap: () {
-                          ref.read(transactionFilterProvider.notifier).state = filter.copyWith(
-                            isOwedByFriend: true,
-                            clearOwed: filter.isOwedByFriend == true,
                           );
                         },
                       ),
@@ -231,7 +261,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   '${filteredTxs.length} transaction${filteredTxs.length == 1 ? '' : 's'} matching',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
                 ),
-                if (filter.type != null || filter.categoryId != null || filter.isReimbursable == true || filter.isOwedByFriend == true || (filter.searchQuery != null && filter.searchQuery!.isNotEmpty))
+                if (filter.type != null || filter.categoryId != null || (filter.searchQuery != null && filter.searchQuery!.isNotEmpty))
                   GestureDetector(
                     onTap: () {
                       _searchController.clear();
@@ -247,90 +277,84 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           ),
           const SizedBox(height: 8),
 
-          // Transactions List with Date Group Headers
+          // Transactions List with lazy flattened date headers + items
           Expanded(
-            child: filteredTxs.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFF1F5F9),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              isPureManual ? Icons.edit_note_rounded : Icons.filter_alt_off_rounded,
-                              size: 36,
-                              color: const Color(0xFF94A3B8),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            isPureManual ? 'No Manual Transactions' : 'No Matching Transactions',
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            isPureManual
-                                ? 'You are in Pure Manual Mode.\nTap + to add a manual expense entry.'
-                                : 'Try changing your search query or active filter chips',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                          ),
-                          if (isPureManual) ...[
-                            const SizedBox(height: 16),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: const Text('Add Manual Transaction'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0F172A),
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              switchInCurve: Curves.easeOutCubic,
+              child: filteredTxs.isEmpty
+                  ? Center(
+                      key: const ValueKey('empty'),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFF1F5F9),
+                                shape: BoxShape.circle,
                               ),
-                              onPressed: () {
-                                showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => const AddTransactionBottomSheet(),
-                                );
-                              },
+                              child: Icon(
+                                isPureManual ? Icons.edit_note_rounded : Icons.filter_alt_off_rounded,
+                                size: 36,
+                                color: const Color(0xFF94A3B8),
+                              ),
                             ),
+                            const SizedBox(height: 12),
+                            Text(
+                              isPureManual ? 'No Manual Transactions' : 'No Matching Transactions',
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF334155)),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isPureManual
+                                  ? 'You are in Pure Manual Mode.\nTap + to add a manual expense entry.'
+                                  : 'Try changing your search query or active filter chips',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                            ),
+                            if (isPureManual) ...[
+                              const SizedBox(height: 16),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: const Text('Add Manual Transaction'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F172A),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                                ),
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => const AddTransactionBottomSheet(),
+                                  );
+                                },
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    itemCount: groupKeys.length,
-                    itemBuilder: (context, gIdx) {
-                      final groupDateKey = groupKeys[gIdx];
-                      final itemsInGroup = grouped[groupDateKey]!;
-                      final firstDate = itemsInGroup.first.date;
-
-                      double dayDebit = 0.0;
-                      for (final t in itemsInGroup) {
-                        if (t.isDebit) dayDebit += t.amount;
-                      }
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Date Section Header with Day Total
-                          Padding(
+                    )
+                  : ListView.builder(
+                      key: const ValueKey('list'),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                      itemCount: rows.length,
+                      itemBuilder: (context, idx) {
+                        final row = rows[idx];
+                        if (row is _DateHeaderRow) {
+                          return Padding(
                             padding: const EdgeInsets.only(top: 12, bottom: 8, left: 4, right: 4),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  _formatDateHeader(firstDate),
+                                  _formatDateHeader(row.date),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -338,9 +362,9 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                     letterSpacing: 0.2,
                                   ),
                                 ),
-                                if (dayDebit > 0)
+                                if (row.dayDebit > 0)
                                   Text(
-                                    'Day Total: ₹${NumberFormat('#,##,###').format(dayDebit.round())}',
+                                    'Day Total: ₹${_currencyFmt.format(row.dayDebit.round())}',
                                     style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
@@ -349,41 +373,46 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                                   ),
                               ],
                             ),
+                          );
+                        }
+
+                        final tx = (row as _TxItemRow).transaction;
+                        final cat = tx.categoryId != null
+                            ? (categoryMap[tx.categoryId!] ??
+                                const CategoryModel(name: 'Other', icon: '📦', color: '#64748B'))
+                            : null;
+
+                        return Dismissible(
+                          key: ValueKey(tx.id ?? '${tx.smsHash ?? 'm'}_${tx.createdAt.microsecondsSinceEpoch}'),
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 20),
+                            margin: const EdgeInsets.only(bottom: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
                           ),
-                          // Items for this Date
-                          ...itemsInGroup.map((tx) {
-                            return Dismissible(
-                              key: ValueKey(tx.id ?? tx.smsHash ?? tx.date.millisecondsSinceEpoch),
-                              direction: DismissDirection.endToStart,
-                              background: Container(
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(right: 20),
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEF4444),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
-                              ),
-                              onDismissed: (_) {
-                                if (tx.id != null) {
-                                  ref.read(transactionsProvider.notifier).deleteTransaction(tx.id!);
-                                }
-                              },
-                              child: TransactionItemTile(
-                                transaction: tx,
-                                onDelete: () {
-                                  if (tx.id != null) {
-                                    ref.read(transactionsProvider.notifier).deleteTransaction(tx.id!);
-                                  }
-                                },
-                              ),
-                            );
-                          }),
-                        ],
-                      );
-                    },
-                  ),
+                          onDismissed: (_) {
+                            if (tx.id != null) {
+                              ref.read(transactionsProvider.notifier).deleteTransaction(tx.id!);
+                            }
+                          },
+                          child: TransactionItemTile(
+                            transaction: tx,
+                            resolvedCategory: cat,
+                            onDelete: () {
+                              if (tx.id != null) {
+                                ref.read(transactionsProvider.notifier).deleteTransaction(tx.id!);
+                              }
+                            },
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ),
         ],
       ),
@@ -404,33 +433,28 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF0F172A) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF0F172A).withValues(alpha: 0.12),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  )
-                ]
-              : null,
+    return Material(
+      color: isSelected ? const Color(0xFF0F172A) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: isSelected ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? Colors.white : const Color(0xFF475569),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected ? Colors.white : const Color(0xFF475569),
+            ),
           ),
         ),
       ),

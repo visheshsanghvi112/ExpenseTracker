@@ -28,21 +28,38 @@ class PersonLedgerScreen extends ConsumerStatefulWidget {
 }
 
 class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
+  late String _currentPersonName;
   StatementPeriod _selectedPeriod = StatementPeriod.allTime;
   DateTimeRange? _customDateRange;
 
+  static final NumberFormat _currencyFmt = NumberFormat('#,##,###');
+  static final DateFormat _shortDateFmt = DateFormat('dd MMM');
+  static final DateFormat _fullDateFmt = DateFormat('dd MMM yyyy');
+  static final DateFormat _entryDateTimeFmt = DateFormat('dd MMM yyyy, hh:mm a');
+
+  @override
+  void initState() {
+    super.initState();
+    _currentPersonName = widget.personName;
+  }
+
   Color _getAvatarColor(String name) {
-    final colors = [
-      const Color(0xFF2563EB),
-      const Color(0xFF7C3AED),
-      const Color(0xFF059669),
-      const Color(0xFFD97706),
-      const Color(0xFFDC2626),
-      const Color(0xFF0891B2),
-      const Color(0xFF4F46E5),
+    const colors = [
+      Color(0xFF2563EB),
+      Color(0xFF7C3AED),
+      Color(0xFF059669),
+      Color(0xFFD97706),
+      Color(0xFFDC2626),
+      Color(0xFF0891B2),
+      Color(0xFF4F46E5),
     ];
     final hash = name.codeUnits.fold(0, (prev, elem) => prev + elem);
     return colors[hash % colors.length];
+  }
+
+  String _formatAmount(double value) {
+    if (value % 1 == 0) return value.toStringAsFixed(0);
+    return value.toStringAsFixed(2);
   }
 
   List<UdhaariModel> _filterEntries(List<UdhaariModel> entries) {
@@ -64,14 +81,26 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
     }).toList();
   }
 
-  void _showAddEntrySheet(BuildContext context, {required String type, String? existingPhone}) {
-    final amountCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController(text: existingPhone ?? '');
-    DateTime date = DateTime.now();
-    DateTime? dueDate;
-
-    final isGave = type == UdhaariType.given;
+  void _showEntrySheet(
+    BuildContext context, {
+    required String initialType,
+    String? existingPhone,
+    UdhaariModel? existingEntry,
+    double? prefillAmount,
+    String? prefillNote,
+  }) {
+    final isEditing = existingEntry != null;
+    String type = existingEntry?.type ?? initialType;
+    final amountCtrl = TextEditingController(
+      text: existingEntry != null
+          ? _formatAmount(existingEntry.amount)
+          : (prefillAmount != null ? _formatAmount(prefillAmount) : ''),
+    );
+    final noteCtrl = TextEditingController(
+      text: existingEntry?.note ?? prefillNote ?? '',
+    );
+    DateTime date = existingEntry?.date ?? DateTime.now();
+    DateTime? dueDate = existingEntry?.dueDate;
 
     showModalBottomSheet(
       context: context,
@@ -79,6 +108,8 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setSheetState) {
+          final isGave = type == UdhaariType.given;
+
           return Container(
             decoration: const BoxDecoration(
               color: Colors.white,
@@ -95,7 +126,6 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Drag handle
                   Center(
                     child: Container(
                       width: 40,
@@ -108,7 +138,6 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                   ),
                   const SizedBox(height: 16),
 
-                  // Header with badge
                   Row(
                     children: [
                       Container(
@@ -124,32 +153,105 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isGave ? 'You Gave (Maine Diye)' : 'You Got (Mujhe Mile)',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: isGave ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isEditing
+                                  ? 'Edit Entry'
+                                  : (isGave ? 'You Gave (Maine Diye)' : 'You Got (Mujhe Mile)'),
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: isGave ? const Color(0xFFDC2626) : const Color(0xFF16A34A),
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Khata for ${widget.personName}',
-                            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                          ),
-                        ],
+                            Text(
+                              'Khata for $_currentPersonName',
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                            ),
+                          ],
+                        ),
                       ),
+                      if (isEditing && existingEntry.id != null)
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
+                          tooltip: 'Delete Entry',
+                          onPressed: () async {
+                            await ref.read(udhaariProvider.notifier).deleteUdhaari(existingEntry.id!);
+                            if (context.mounted) Navigator.pop(context);
+                          },
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 14),
+
+                  if (isEditing) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setSheetState(() => type = UdhaariType.given),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: isGave ? const Color(0xFFFEE2E2) : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isGave ? const Color(0xFFDC2626) : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                'YOU GAVE',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: isGave ? const Color(0xFFDC2626) : const Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setSheetState(() => type = UdhaariType.taken),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: !isGave ? const Color(0xFFDCFCE7) : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: !isGave ? const Color(0xFF16A34A) : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                'YOU GOT',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: !isGave ? const Color(0xFF16A34A) : const Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                  ],
 
                   // Amount input
                   TextField(
                     controller: amountCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    autofocus: true,
+                    autofocus: !isEditing && prefillAmount == null,
+                    onChanged: (_) => setSheetState(() {}),
                     style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w900,
@@ -203,7 +305,6 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                   // Date & Due Date Row
                   Row(
                     children: [
-                      // Transaction Date
                       Expanded(
                         child: InkWell(
                           onTap: () async {
@@ -211,7 +312,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                               context: context,
                               initialDate: date,
                               firstDate: DateTime(2020),
-                              lastDate: DateTime.now(),
+                              lastDate: DateTime.now().add(const Duration(days: 1)),
                             );
                             if (picked != null) {
                               setSheetState(() => date = picked);
@@ -235,7 +336,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                                     children: [
                                       const Text('Txn Date', style: TextStyle(fontSize: 10, color: Color(0xFF64748B))),
                                       Text(
-                                        DateFormat('dd MMM yyyy').format(date),
+                                        _fullDateFmt.format(date),
                                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                                       ),
                                     ],
@@ -247,15 +348,13 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                         ),
                       ),
                       const SizedBox(width: 10),
-
-                      // Optional Due Date (Reminder)
                       Expanded(
                         child: InkWell(
                           onTap: () async {
                             final picked = await showDatePicker(
                               context: context,
                               initialDate: dueDate ?? DateTime.now().add(const Duration(days: 7)),
-                              firstDate: DateTime.now(),
+                              firstDate: DateTime(2020),
                               lastDate: DateTime(2030),
                             );
                             if (picked != null) {
@@ -284,7 +383,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                                     children: [
                                       const Text('Due Date', style: TextStyle(fontSize: 10, color: Color(0xFF64748B))),
                                       Text(
-                                        dueDate != null ? DateFormat('dd MMM').format(dueDate!) : 'Set Reminder',
+                                        dueDate != null ? _shortDateFmt.format(dueDate!) : 'Set Reminder',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -294,6 +393,11 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                                     ],
                                   ),
                                 ),
+                                if (dueDate != null)
+                                  GestureDetector(
+                                    onTap: () => setSheetState(() => dueDate = null),
+                                    child: const Icon(Icons.close_rounded, size: 16, color: Color(0xFFB45309)),
+                                  ),
                               ],
                             ),
                           ),
@@ -323,20 +427,51 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                           return;
                         }
 
-                        await ref.read(udhaariProvider.notifier).addUdhaari(
-                          personName: widget.personName,
-                          phoneNumber: phoneCtrl.text.trim().isNotEmpty ? phoneCtrl.text.trim() : null,
-                          amount: val,
-                          type: type,
-                          date: date,
-                          dueDate: dueDate,
-                          note: noteCtrl.text.trim().isNotEmpty ? noteCtrl.text.trim() : null,
-                        );
+                        final note = noteCtrl.text.trim().isNotEmpty ? noteCtrl.text.trim() : null;
+                        if (isEditing) {
+                          final updated = UdhaariModel(
+                            id: existingEntry.id,
+                            contactId: existingEntry.contactId,
+                            personName: existingEntry.personName,
+                            phoneNumber: existingEntry.phoneNumber,
+                            sourceTransactionId: existingEntry.sourceTransactionId,
+                            amount: val,
+                            type: type,
+                            date: date,
+                            dueDate: dueDate,
+                            note: note,
+                            createdAt: existingEntry.createdAt,
+                          );
+                          try {
+                            await ref.read(udhaariProvider.notifier).updateUdhaari(updated);
+                          } on ArgumentError catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(e.message?.toString() ?? 'Amount exceeds linked split expense.')),
+                              );
+                            }
+                            return;
+                          }
+                        } else {
+                          await ref.read(udhaariProvider.notifier).addUdhaari(
+                            personName: _currentPersonName,
+                            phoneNumber: existingPhone,
+                            amount: val,
+                            type: type,
+                            date: date,
+                            dueDate: dueDate,
+                            note: note,
+                          );
+                        }
 
                         if (context.mounted) Navigator.pop(context);
                       },
                       child: Text(
-                        isGave ? 'Save Gave Entry (₹${amountCtrl.text})' : 'Save Got Entry (₹${amountCtrl.text})',
+                        isEditing
+                            ? 'Update Entry (₹${amountCtrl.text.trim()})'
+                            : (amountCtrl.text.trim().isNotEmpty
+                                ? '${isGave ? "Save Gave" : "Save Got"} (₹${amountCtrl.text.trim()})'
+                                : (isGave ? 'Save Gave Entry' : 'Save Got Entry')),
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -350,14 +485,73 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
     );
   }
 
+  void _showEditContactDialog(BuildContext context, PersonLedgerSummary summary) {
+    final nameCtrl = TextEditingController(text: _currentPersonName);
+    final phoneCtrl = TextEditingController(text: summary.phoneNumber ?? '');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Edit Contact', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(
+                labelText: 'Contact Name',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: 'Phone Number (optional)',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0F172A),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              final newName = nameCtrl.text.trim();
+              if (newName.isEmpty) return;
+              await ref.read(udhaariProvider.notifier).updatePersonContact(
+                _currentPersonName,
+                newName,
+                phoneCtrl.text.trim(),
+              );
+              if (mounted) {
+                setState(() => _currentPersonName = newName);
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showReminderDialog(BuildContext context, PersonLedgerSummary summary) {
     final net = summary.netBalance;
     final isOwed = net > 0;
-    final formattedAmt = '₹${NumberFormat('#,##,###').format(net.abs().round())}';
-    final dateStr = DateFormat('dd MMM yyyy').format(DateTime.now());
+    final formattedAmt = '₹${_currencyFmt.format(net.abs().round())}';
+    final dateStr = _fullDateFmt.format(DateTime.now());
 
     final message = isOwed
-        ? 'Hi ${summary.personName}, this is a friendly reminder that your pending balance with me on SpendTrace is $formattedAmt as of $dateStr. Please clear it via UPI at your convenience. Thanks!'
+        ? 'Hi ${summary.personName}, this is a friendly reminder that your pending balance with me is $formattedAmt as of $dateStr. Please clear it via UPI at your convenience. Thanks!'
         : 'Hi ${summary.personName}, I have a pending balance of $formattedAmt to pay you as of $dateStr. Let me know your UPI ID so I can settle it. Thanks!';
 
     showDialog(
@@ -384,8 +578,8 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
           children: [
             Text(
               isOwed
-                  ? 'Send this polite WhatsApp reminder to ${summary.personName} for $formattedAmt:'
-                  : 'Send a payment inquiry message to ${summary.personName}:',
+                  ? 'Copy & send this reminder to ${summary.personName} for $formattedAmt:'
+                  : 'Copy this message to settle $formattedAmt with ${summary.personName}:',
               style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 12),
@@ -434,33 +628,39 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
     double totalGave = 0.0;
     double totalGot = 0.0;
     for (final e in filteredEntries) {
-      if (e.isGiven) totalGave += e.amount;
-      else totalGot += e.amount;
+      if (e.isGiven) {
+        totalGave += e.amount;
+      } else {
+        totalGot += e.amount;
+      }
     }
     final net = totalGave - totalGot;
 
     final buffer = StringBuffer();
     buffer.writeln('========================================');
     buffer.writeln('SPENDTRACE KHATA STATEMENT');
-    buffer.writeln('Customer / Contact: ${summary.personName}');
+    buffer.writeln('Contact: ${summary.personName}');
     if (summary.phoneNumber != null) buffer.writeln('Phone: ${summary.phoneNumber}');
     buffer.writeln('Generated on: ${DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now())}');
     buffer.writeln('----------------------------------------');
-    buffer.writeln('Total Amount You Gave: ₹${NumberFormat('#,##,###').format(totalGave.round())}');
-    buffer.writeln('Total Amount You Received: ₹${NumberFormat('#,##,###').format(totalGot.round())}');
-    buffer.writeln('Net Outstanding: ${net >= 0 ? "You will get ₹" : "You will give ₹"}${NumberFormat('#,##,###').format(net.abs().round())}');
+    buffer.writeln('Total Gave: ₹${_currencyFmt.format(totalGave.round())}');
+    buffer.writeln('Total Got:  ₹${_currencyFmt.format(totalGot.round())}');
+    buffer.writeln('Net Balance: ${net >= 0 ? "You will get ₹" : "You will give ₹"}${_currencyFmt.format(net.abs().round())}');
     buffer.writeln('========================================\n');
     buffer.writeln('TRANSACTION HISTORY:');
 
     double runningBal = 0.0;
     for (final e in filteredEntries) {
-      if (e.isGiven) runningBal += e.amount;
-      else runningBal -= e.amount;
+      if (e.isGiven) {
+        runningBal += e.amount;
+      } else {
+        runningBal -= e.amount;
+      }
 
       final dateStr = DateFormat('dd-MM-yyyy').format(e.date);
       final typeStr = e.isGiven ? 'YOU GAVE' : 'YOU GOT';
       final noteStr = e.note != null && e.note!.isNotEmpty ? ' (${e.note})' : '';
-      buffer.writeln('$dateStr | $typeStr: ₹${e.amount.toStringAsFixed(2)}$noteStr | Bal: ₹${runningBal.toStringAsFixed(2)}');
+      buffer.writeln('$dateStr | $typeStr: ₹${_formatAmount(e.amount)}$noteStr | Bal: ₹${_formatAmount(runningBal)}');
     }
     buffer.writeln('\n========================================');
 
@@ -490,23 +690,17 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: SelectableText(
-                    buffer.toString(),
-                    style: const TextStyle(fontSize: 11, fontFamily: 'monospace', height: 1.4),
-                  ),
-                ),
-              ],
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: SelectableText(
+                buffer.toString(),
+                style: const TextStyle(fontSize: 11, fontFamily: 'monospace', height: 1.4),
+              ),
             ),
           ),
         ),
@@ -539,10 +733,17 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
   @override
   Widget build(BuildContext context) {
     final ledgers = ref.watch(personLedgersProvider);
+    final contacts = ref.watch(contactsProvider);
+    final matchingContact = contacts
+        .where((c) => c.name.trim().toLowerCase() == _currentPersonName.trim().toLowerCase())
+        .firstOrNull;
     final summary = ledgers.firstWhere(
-      (l) => l.personName.trim().toLowerCase() == widget.personName.trim().toLowerCase(),
+      (l) => l.personName.trim().toLowerCase() == _currentPersonName.trim().toLowerCase(),
       orElse: () => PersonLedgerSummary(
-        personName: widget.personName,
+        contactId: matchingContact?.id,
+        personName: _currentPersonName,
+        phoneNumber: matchingContact?.phone,
+        isPinned: matchingContact?.isPinned ?? false,
         totalGiven: 0.0,
         totalGot: 0.0,
         netBalance: 0.0,
@@ -553,11 +754,19 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
       ),
     );
 
-    final filteredEntries = _filterEntries(summary.entries);
+    // Compute running balance chronologically across all entries before period filtering
+    final Map<int?, double> runningBalancesByEntryId = {};
+    double running = 0.0;
+    for (final e in summary.entries) {
+      running += e.isGiven ? e.amount : -e.amount;
+      runningBalancesByEntryId[e.id] = running;
+    }
+
+    final filteredEntries = _filterEntries(summary.entries).reversed.toList();
     final net = summary.netBalance;
     final isGet = net > 0;
     final isSettled = net.abs() < 0.01;
-    final avatarBg = _getAvatarColor(widget.personName);
+    final avatarBg = _getAvatarColor(_currentPersonName);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF6F8FA),
@@ -572,7 +781,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
               radius: 18,
               backgroundColor: avatarBg,
               child: Text(
-                widget.personName.isNotEmpty ? widget.personName[0].toUpperCase() : '?',
+                _currentPersonName.isNotEmpty ? _currentPersonName[0].toUpperCase() : '?',
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ),
@@ -582,7 +791,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.personName,
+                    _currentPersonName,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -601,19 +810,36 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
         ),
         actions: [
           IconButton(
+            icon: Icon(
+              summary.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              color: summary.isPinned ? const Color(0xFF4F46E5) : const Color(0xFF64748B),
+              size: 20,
+            ),
+            tooltip: summary.isPinned ? 'Unpin from Quick-Bar' : 'Pin to Quick-Bar',
+            onPressed: () {
+              ref.read(contactsProvider.notifier).setPinnedByName(
+                    summary.personName,
+                    !summary.isPinned,
+                    phone: summary.phoneNumber,
+                  );
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.share_outlined, color: Color(0xFF0F172A), size: 20),
-            tooltip: 'Download Statement',
-            onPressed: () => _showStatementDialog(context, summary, filteredEntries),
+            tooltip: 'Khata Statement',
+            onPressed: () => _showStatementDialog(context, summary, _filterEntries(summary.entries)),
           ),
           IconButton(
             icon: const Icon(Icons.notifications_active_outlined, color: Color(0xFF16A34A), size: 20),
-            tooltip: 'Send Payment Reminder',
+            tooltip: 'Payment Reminder',
             onPressed: () => _showReminderDialog(context, summary),
           ),
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded, color: Color(0xFF64748B)),
             onSelected: (val) async {
-              if (val == 'settle') {
+              if (val == 'edit_contact') {
+                _showEditContactDialog(context, summary);
+              } else if (val == 'settle') {
                 await ref.read(udhaariProvider.notifier).settlePersonBalance(
                   summary.personName,
                   summary.netBalance,
@@ -647,6 +873,16 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
               }
             },
             itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'edit_contact',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_outlined, color: Color(0xFF0F172A), size: 18),
+                    SizedBox(width: 10),
+                    Text('Edit Contact Info'),
+                  ],
+                ),
+              ),
               if (!isSettled)
                 const PopupMenuItem(
                   value: 'settle',
@@ -718,7 +954,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                         letterSpacing: 1.0,
                       ),
                     ),
-                    if (summary.nextDueDate != null)
+                    if (!isSettled && summary.nextDueDate != null)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
@@ -730,7 +966,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                             const Icon(Icons.alarm_rounded, size: 12, color: Colors.white),
                             const SizedBox(width: 4),
                             Text(
-                              'Due: ${DateFormat('dd MMM').format(summary.nextDueDate!)}',
+                              'Due: ${_shortDateFmt.format(summary.nextDueDate!)}',
                               style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700),
                             ),
                           ],
@@ -742,7 +978,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                 Row(
                   children: [
                     Text(
-                      '₹${NumberFormat('#,##,###').format(net.abs().round())}',
+                      '₹${_currencyFmt.format(net.abs().round())}',
                       style: const TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.w900,
@@ -751,12 +987,35 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                       ),
                     ),
                     const Spacer(),
-                    if (!isSettled)
+                    if (!isSettled) ...[
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.2),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () {
+                          // Opens pre-filled settlement entry (allows full or partial payment!)
+                          _showEntrySheet(
+                            context,
+                            initialType: isGet ? UdhaariType.taken : UdhaariType.given,
+                            existingPhone: summary.phoneNumber,
+                            prefillAmount: net.abs(),
+                            prefillNote: 'Settlement Payment',
+                          );
+                        },
+                        child: const Text('Settle', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 8),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.white,
                           foregroundColor: isGet ? const Color(0xFF166534) : const Color(0xFF991B1B),
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -765,6 +1024,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                         label: const Text('Remind', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                         onPressed: () => _showReminderDialog(context, summary),
                       ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -774,11 +1034,11 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Total Gave: ₹${NumberFormat('#,##,###').format(summary.totalGiven.round())}',
+                      'Gave: ₹${_currencyFmt.format(summary.totalGiven.round())}',
                       style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.w600),
                     ),
                     Text(
-                      'Total Got: ₹${NumberFormat('#,##,###').format(summary.totalGot.round())}',
+                      'Got: ₹${_currencyFmt.format(summary.totalGot.round())}',
                       style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.w600),
                     ),
                     Text(
@@ -820,7 +1080,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('ENTRIES / REMARKS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF475569))),
+                Text('ENTRIES (TAP TO EDIT)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF475569))),
                 Row(
                   children: [
                     Text('GAVE (₹)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFDC2626))),
@@ -832,7 +1092,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
             ),
           ),
 
-          // Timeline of Entries
+          // Timeline of Entries (newest first, with chronological running balance)
           Expanded(
             child: filteredEntries.isEmpty
                 ? Center(
@@ -860,112 +1120,119 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                     itemBuilder: (context, index) {
                       final item = filteredEntries[index];
                       final isGave = item.isGiven;
+                      final rowBal = runningBalancesByEntryId[item.id] ?? 0.0;
 
-                      return InkWell(
-                        onLongPress: () async {
-                          final del = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('Delete Entry?'),
-                              content: Text('Delete ₹${item.amount} entry on ${DateFormat('dd MMM').format(item.date)}?'),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626), foregroundColor: Colors.white),
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text('Delete'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (del == true && item.id != null) {
-                            await ref.read(udhaariProvider.notifier).deleteUdhaari(item.id!);
+                      return Dismissible(
+                        key: ValueKey(item.id ?? '${item.date.millisecondsSinceEpoch}_$index'),
+                        direction: DismissDirection.endToStart,
+                        background: Container(
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(right: 16),
+                          color: const Color(0xFFEF4444),
+                          child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
+                        ),
+                        onDismissed: (_) {
+                          if (item.id != null) {
+                            ref.read(udhaariProvider.notifier).deleteUdhaari(item.id!);
                           }
                         },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Left: Date & Note
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      DateFormat('dd MMM yyyy, hh:mm a').format(item.date),
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      (item.note != null && item.note!.trim().isNotEmpty)
-                                          ? item.note!
-                                          : (isGave ? 'Money Lent / Paid' : 'Money Received / Returned'),
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF0F172A),
+                        child: InkWell(
+                          onTap: () => _showEntrySheet(
+                            context,
+                            initialType: item.type,
+                            existingPhone: summary.phoneNumber,
+                            existingEntry: item,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _entryDateTimeFmt.format(item.date),
+                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF64748B)),
                                       ),
-                                    ),
-                                    if (item.dueDate != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
-                                        child: Row(
-                                          children: [
-                                            const Icon(Icons.alarm_rounded, size: 12, color: Color(0xFFD97706)),
-                                            const SizedBox(width: 4),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        (item.note != null && item.note!.trim().isNotEmpty)
+                                            ? item.note!
+                                            : (isGave ? 'Money Lent / Paid' : 'Money Received / Returned'),
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          Text(
+                                            rowBal.abs() < 0.01
+                                                ? 'Bal: Settled'
+                                                : 'Bal: ₹${_currencyFmt.format(rowBal.abs().round())} ${rowBal > 0 ? "(Get)" : "(Give)"}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                          ),
+                                          if (item.dueDate != null) ...[
+                                            const Text(' • ', style: TextStyle(color: Color(0xFFCBD5E1))),
+                                            const Icon(Icons.alarm_rounded, size: 11, color: Color(0xFFD97706)),
+                                            const SizedBox(width: 2),
                                             Text(
-                                              'Due: ${DateFormat('dd MMM yyyy').format(item.dueDate!)}',
+                                              'Due ${_shortDateFmt.format(item.dueDate!)}',
                                               style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
                                             ),
                                           ],
-                                        ),
+                                        ],
                                       ),
+                                    ],
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 76,
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: isGave
+                                            ? Text(
+                                                '₹${_currencyFmt.format(item.amount.round())}',
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFFDC2626),
+                                                ),
+                                              )
+                                            : const Text('-', style: TextStyle(color: Color(0xFFCBD5E1))),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    SizedBox(
+                                      width: 76,
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: !isGave
+                                            ? Text(
+                                                '₹${_currencyFmt.format(item.amount.round())}',
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Color(0xFF16A34A),
+                                                ),
+                                              )
+                                            : const Text('-', style: TextStyle(color: Color(0xFFCBD5E1))),
+                                      ),
+                                    ),
                                   ],
                                 ),
-                              ),
-
-                              // Right: Amounts (Gave vs Got)
-                              Row(
-                                children: [
-                                  // GAVE column
-                                  SizedBox(
-                                    width: 76,
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: isGave
-                                          ? Text(
-                                              '₹${NumberFormat('#,##,###').format(item.amount.round())}',
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w900,
-                                                color: Color(0xFFDC2626),
-                                              ),
-                                            )
-                                          : const Text('-', style: TextStyle(color: Color(0xFFCBD5E1))),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  // GOT column
-                                  SizedBox(
-                                    width: 76,
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: !isGave
-                                          ? Text(
-                                              '₹${NumberFormat('#,##,###').format(item.amount.round())}',
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w900,
-                                                color: Color(0xFF16A34A),
-                                              ),
-                                            )
-                                          : const Text('-', style: TextStyle(color: Color(0xFFCBD5E1))),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       );
@@ -988,7 +1255,6 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
             ),
             child: Row(
               children: [
-                // YOU GAVE (Maine Diye) - RED
                 Expanded(
                   child: SizedBox(
                     height: 52,
@@ -1004,16 +1270,15 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                         'YOU GAVE ₹',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                       ),
-                      onPressed: () => _showAddEntrySheet(
+                      onPressed: () => _showEntrySheet(
                         context,
-                        type: UdhaariType.given,
+                        initialType: UdhaariType.given,
                         existingPhone: summary.phoneNumber,
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
-                // YOU GOT (Mujhe Mile) - GREEN
                 Expanded(
                   child: SizedBox(
                     height: 52,
@@ -1029,9 +1294,9 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
                         'YOU GOT ₹',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                       ),
-                      onPressed: () => _showAddEntrySheet(
+                      onPressed: () => _showEntrySheet(
                         context,
-                        type: UdhaariType.taken,
+                        initialType: UdhaariType.taken,
                         existingPhone: summary.phoneNumber,
                       ),
                     ),
@@ -1071,7 +1336,7 @@ class _PersonLedgerScreenState extends ConsumerState<PersonLedgerScreen> {
       avatar: Icon(Icons.date_range_rounded, size: 14, color: isSelected ? Colors.white : const Color(0xFF475569)),
       label: Text(
         _customDateRange != null
-            ? '${DateFormat('dd MMM').format(_customDateRange!.start)} - ${DateFormat('dd MMM').format(_customDateRange!.end)}'
+            ? '${_shortDateFmt.format(_customDateRange!.start)} - ${_shortDateFmt.format(_customDateRange!.end)}'
             : 'Custom Range',
       ),
       onPressed: () async {

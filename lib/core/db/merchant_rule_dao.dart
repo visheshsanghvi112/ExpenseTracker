@@ -53,7 +53,6 @@ class MerchantRuleDao {
   }
 
   Future<MerchantRuleModel?> findMatchingRule(String query) async {
-    final db = await _db;
     final lower = query.trim().toLowerCase();
     if (lower.isEmpty) return null;
 

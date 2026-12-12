@@ -2,7 +2,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:expense_tracker/core/services/sms_parser_service.dart';
-import 'package:expense_tracker/core/models/category_model.dart';
 
 void main() {
   late SmsParserService parser;

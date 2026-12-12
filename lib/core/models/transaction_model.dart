@@ -12,7 +12,8 @@ class TransactionSource {
 
 class TransactionModel {
   final int? id;
-  final double amount;
+  final int amountPaise;
+  final int? mySharePaise; // null = unsplit; non-null = personal share in paise
   final String type; // 'debit' | 'credit'
   final int? categoryId;
   final String? merchant;
@@ -23,14 +24,16 @@ class TransactionModel {
   final DateTime date;
   final String? rawSms;
   final DateTime createdAt;
-  final bool isReimbursable;
-  final bool isOwedByFriend;
-  final double? availableBalance;
+  final int? availableBalancePaise;
   final bool needsReview;
+  final int parserVersion;
+  final bool isUserLocked;
 
-  const TransactionModel({
+  TransactionModel({
     this.id,
-    required this.amount,
+    int? amountPaise,
+    double? amount,
+    this.mySharePaise,
     required this.type,
     this.categoryId,
     this.merchant,
@@ -41,18 +44,31 @@ class TransactionModel {
     required this.date,
     this.rawSms,
     required this.createdAt,
-    this.isReimbursable = false,
-    this.isOwedByFriend = false,
-    this.availableBalance,
+    int? availableBalancePaise,
+    double? availableBalance,
     this.needsReview = false,
-  });
+    this.parserVersion = 1,
+    this.isUserLocked = false,
+  })  : amountPaise = amountPaise ?? (amount != null ? (amount * 100).round() : 0),
+        availableBalancePaise = availableBalancePaise ??
+            (availableBalance != null ? (availableBalance * 100).round() : null);
+
+  double get amount => amountPaise / 100.0;
+  int get effectiveAmountPaise => mySharePaise ?? amountPaise;
+  double get effectiveAmount => effectiveAmountPaise / 100.0;
+  bool get isSplit => mySharePaise != null;
+  double? get availableBalance =>
+      availableBalancePaise != null ? availableBalancePaise! / 100.0 : null;
 
   bool get isDebit => type == TransactionType.debit;
   bool get isCredit => type == TransactionType.credit;
 
   TransactionModel copyWith({
     int? id,
+    int? amountPaise,
     double? amount,
+    int? mySharePaise,
+    bool clearMyShare = false,
     String? type,
     int? categoryId,
     String? merchant,
@@ -63,14 +79,17 @@ class TransactionModel {
     DateTime? date,
     String? rawSms,
     DateTime? createdAt,
-    bool? isReimbursable,
-    bool? isOwedByFriend,
+    int? availableBalancePaise,
     double? availableBalance,
     bool? needsReview,
+    int? parserVersion,
+    bool? isUserLocked,
   }) {
     return TransactionModel(
       id: id ?? this.id,
-      amount: amount ?? this.amount,
+      amountPaise: amountPaise ??
+          (amount != null ? (amount * 100).round() : this.amountPaise),
+      mySharePaise: clearMyShare ? null : (mySharePaise ?? this.mySharePaise),
       type: type ?? this.type,
       categoryId: categoryId ?? this.categoryId,
       merchant: merchant ?? this.merchant,
@@ -81,17 +100,21 @@ class TransactionModel {
       date: date ?? this.date,
       rawSms: rawSms ?? this.rawSms,
       createdAt: createdAt ?? this.createdAt,
-      isReimbursable: isReimbursable ?? this.isReimbursable,
-      isOwedByFriend: isOwedByFriend ?? this.isOwedByFriend,
-      availableBalance: availableBalance ?? this.availableBalance,
+      availableBalancePaise: availableBalancePaise ??
+          (availableBalance != null
+              ? (availableBalance * 100).round()
+              : this.availableBalancePaise),
       needsReview: needsReview ?? this.needsReview,
+      parserVersion: parserVersion ?? this.parserVersion,
+      isUserLocked: isUserLocked ?? this.isUserLocked,
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
       'id': id,
-      'amount': amount,
+      'amount_paise': amountPaise,
+      'my_share_paise': mySharePaise,
       'type': type,
       'category_id': categoryId,
       'merchant': merchant,
@@ -102,17 +125,26 @@ class TransactionModel {
       'date': date.millisecondsSinceEpoch,
       'raw_sms': rawSms,
       'created_at': createdAt.millisecondsSinceEpoch,
-      'is_reimbursable': isReimbursable ? 1 : 0,
-      'is_owed_by_friend': isOwedByFriend ? 1 : 0,
-      'available_balance': availableBalance,
+      'available_balance_paise': availableBalancePaise,
       'needs_review': needsReview ? 1 : 0,
+      'parser_version': parserVersion,
+      'is_user_locked': isUserLocked ? 1 : 0,
     };
   }
 
   factory TransactionModel.fromMap(Map<String, dynamic> map) {
+    final paise = map['amount_paise'] != null
+        ? (map['amount_paise'] as num).toInt()
+        : (((map['amount'] as num?)?.toDouble() ?? 0.0) * 100).round();
+    final avlPaise = map['available_balance_paise'] != null
+        ? (map['available_balance_paise'] as num).toInt()
+        : (map['available_balance'] != null
+            ? ((map['available_balance'] as num).toDouble() * 100).round()
+            : null);
     return TransactionModel(
       id: map['id'] as int?,
-      amount: (map['amount'] as num).toDouble(),
+      amountPaise: paise,
+      mySharePaise: (map['my_share_paise'] as num?)?.toInt(),
       type: map['type'] as String,
       categoryId: map['category_id'] as int?,
       merchant: map['merchant'] as String?,
@@ -123,10 +155,10 @@ class TransactionModel {
       date: DateTime.fromMillisecondsSinceEpoch(map['date'] as int),
       rawSms: map['raw_sms'] as String?,
       createdAt: DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int),
-      isReimbursable: (map['is_reimbursable'] as int? ?? 0) == 1,
-      isOwedByFriend: (map['is_owed_by_friend'] as int? ?? 0) == 1,
-      availableBalance: (map['available_balance'] as num?)?.toDouble(),
+      availableBalancePaise: avlPaise,
       needsReview: (map['needs_review'] as int? ?? 0) == 1,
+      parserVersion: (map['parser_version'] as num?)?.toInt() ?? 1,
+      isUserLocked: (map['is_user_locked'] as int? ?? 0) == 1,
     );
   }
 }

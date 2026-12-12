@@ -155,7 +155,12 @@ class _CategoriesManagementScreenState extends ConsumerState<CategoriesManagemen
                     child: ElevatedButton(
                       onPressed: () {
                         final name = nameController.text.trim();
-                        if (name.isEmpty) return;
+                        if (name.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Please enter a category name')),
+                          );
+                          return;
+                        }
 
                         final icon = iconController.text.trim().isEmpty ? '📦' : iconController.text.trim();
                         final kws = keywordsController.text
@@ -173,7 +178,7 @@ class _CategoriesManagementScreenState extends ConsumerState<CategoriesManagemen
                           isDefault: existingCategory?.isDefault ?? false,
                         );
 
-                        ref.read(categoriesProvider.notifier).addCategory(cat);
+                        ref.read(categoriesProvider.notifier).saveCategory(cat);
                         Navigator.of(context).pop();
                       },
                       style: ElevatedButton.styleFrom(
@@ -263,6 +268,11 @@ class _CategoriesManagementScreenState extends ConsumerState<CategoriesManagemen
                       icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF757575)),
                       onPressed: () => _showAddCategorySheet(cat),
                     ),
+                    if (!cat.isDefault && cat.id != null)
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Color(0xFFDC2626)),
+                        onPressed: () => ref.read(categoriesProvider.notifier).deleteCategory(cat.id!),
+                      ),
                   ],
                 ),
                 if (cat.keywords.isNotEmpty) ...[

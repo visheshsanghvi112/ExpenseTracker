@@ -6,22 +6,118 @@ import 'package:intl/intl.dart';
 import '../core/models/transaction_model.dart';
 import '../core/models/category_model.dart';
 import '../core/providers/expense_providers.dart';
+import '../core/services/sms_service.dart';
 import '../features/manual_entry/add_transaction_dialog.dart';
+import '../features/transactions/split_expense_sheet.dart';
 
 class TransactionItemTile extends ConsumerWidget {
   final TransactionModel transaction;
+  final CategoryModel? resolvedCategory;
   final VoidCallback? onDelete;
+
+  static final NumberFormat _wholeFmt = NumberFormat('#,##,###');
+  static final NumberFormat _decimalFmt = NumberFormat('#,##,###.##');
+  static final DateFormat _shortDateFmt = DateFormat('dd MMM');
+  static final DateFormat _fullDateFmt = DateFormat('dd MMMM yyyy, hh:mm a');
+  static final Map<String, Color> _colorCache = {};
 
   const TransactionItemTile({
     super.key,
     required this.transaction,
+    this.resolvedCategory,
     this.onDelete,
   });
 
   Color _parseColor(String? hex) {
     if (hex == null || hex.isEmpty) return const Color(0xFF64748B);
-    final clean = hex.replaceAll('#', '');
-    return Color(int.parse('FF$clean', radix: 16));
+    return _colorCache.putIfAbsent(hex, () {
+      final clean = hex.replaceAll('#', '');
+      return Color(int.parse('FF$clean', radix: 16));
+    });
+  }
+
+  String _formatCompactAmount(double amount) {
+    return amount % 1 == 0 ? _wholeFmt.format(amount.round()) : _decimalFmt.format(amount);
+  }
+
+  Future<void> _confirmMarkAsSpam(BuildContext sheetContext, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(sheetContext);
+    final notifier = ref.read(transactionsProvider.notifier);
+    String? rawSms = transaction.rawSms;
+    if ((rawSms == null || rawSms.isEmpty) && transaction.id != null) {
+      rawSms = await ref.read(transactionDaoProvider).getRawSmsById(transaction.id!);
+    }
+    final pattern = SmsService.extractSpamPatternFromRawSms(rawSms);
+    if (!sheetContext.mounted) return;
+
+    if (pattern == null) {
+      Navigator.of(sheetContext).pop();
+      await notifier.markTransactionAsSpam(transaction);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Marked as not an expense — won’t re-import')),
+      );
+      return;
+    }
+
+    final choice = await showDialog<String>(
+      context: sheetContext,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Not an Expense?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        content: Text(
+          'Hide this SMS permanently so it does not come back during rescans.\n\nDetected signature: "$pattern"',
+          style: const TextStyle(fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('single'),
+            child: const Text('This SMS only'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop('pattern'),
+            child: const Text('Block similar'),
+          ),
+        ],
+      ),
+    );
+
+    if (choice == null || choice == 'cancel') return;
+    if (sheetContext.mounted) {
+      Navigator.of(sheetContext).pop();
+    }
+    await notifier.markTransactionAsSpam(
+      transaction,
+      blockSimilar: choice == 'pattern',
+      customPattern: pattern,
+    );
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          choice == 'pattern'
+              ? 'Blocked "$pattern" & removed false transaction'
+              : 'Marked as not an expense — won’t re-import',
+        ),
+      ),
+    );
+  }
+
+  void _openSplitSheet(BuildContext context, CategoryModel? category) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => SplitExpenseSheet(
+        transaction: transaction,
+        category: category,
+      ),
+    );
   }
 
   void _showDetailSheet(BuildContext context, WidgetRef ref, CategoryModel? category) {
@@ -89,7 +185,7 @@ class TransactionItemTile extends ConsumerWidget {
                       ),
                     ),
                     Text(
-                      '${transaction.isDebit ? '-' : '+'}₹${NumberFormat('#,##,###.##').format(transaction.amount)}',
+                      '${transaction.isDebit ? '-' : '+'}₹${_decimalFmt.format(transaction.amount)}',
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
@@ -98,64 +194,55 @@ class TransactionItemTile extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
-
-                // Quick Flags (Reimbursable & Owed by Friend)
-                Material(
-                  color: const Color(0xFFF8FAFC),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: const BorderSide(color: Color(0xFFE2E8F0)),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      children: [
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          activeColor: const Color(0xFF0F172A),
-                          title: const Text('Office Reimbursable Expense', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                          subtitle: const Text('Mark this expense to claim back from office', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                          value: transaction.isReimbursable,
-                          onChanged: (val) {
-                            final updated = transaction.copyWith(isReimbursable: val ?? false);
-                            ref.read(transactionsProvider.notifier).updateTransaction(updated);
-                            setModalState(() {});
-                          },
-                        ),
-                        const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          activeColor: const Color(0xFF0F172A),
-                          title: const Text('Owed by Friend / Group Split', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                          subtitle: const Text('Mark this expense to collect back from a friend', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                          value: transaction.isOwedByFriend,
-                          onChanged: (val) {
-                            final updated = transaction.copyWith(isOwedByFriend: val ?? false);
-                            ref.read(transactionsProvider.notifier).updateTransaction(updated);
-                            setModalState(() {});
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
                 const SizedBox(height: 18),
                 const Divider(color: Color(0xFFE2E8F0)),
                 const SizedBox(height: 10),
 
-                _detailRow('Date & Time', DateFormat('dd MMMM yyyy, hh:mm a').format(transaction.date)),
+                _detailRow('Date & Time', _fullDateFmt.format(transaction.date)),
                 _detailRow('Source', transaction.source == TransactionSource.sms ? 'SMS Inbox (Auto-parsed)' : 'Manual Entry'),
+                if (transaction.isSplit)
+                  _detailRow(
+                    'Your Share',
+                    '₹${_decimalFmt.format(transaction.effectiveAmount)} (Paid ₹${_decimalFmt.format(transaction.amount)})',
+                  ),
                 if (transaction.accountLast4 != null)
                   _detailRow('Account / Card', '•••• ${transaction.accountLast4}'),
                 if (transaction.availableBalance != null)
-                  _detailRow('Available Bal Snapshot', '₹${NumberFormat('#,##,###.##').format(transaction.availableBalance)}'),
+                  _detailRow('Available Bal Snapshot', '₹${_decimalFmt.format(transaction.availableBalance)}'),
                 if (transaction.note != null && transaction.note!.isNotEmpty)
                   _detailRow('Note', transaction.note!),
-                if (transaction.rawSms != null && transaction.rawSms!.isNotEmpty) ...[
+                if (transaction.source == TransactionSource.sms && transaction.id != null)
+                  FutureBuilder<String?>(
+                    future: transaction.rawSms != null
+                        ? Future<String?>.value(transaction.rawSms)
+                        : ref.read(transactionDaoProvider).getRawSmsById(transaction.id!),
+                    builder: (context, snapshot) {
+                      final raw = snapshot.data;
+                      if (raw == null || raw.isEmpty) return const SizedBox.shrink();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 8),
+                          const Text('Original SMS Payload', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+                          const SizedBox(height: 4),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Text(
+                              raw,
+                              style: const TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.4),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  )
+                else if (transaction.rawSms != null && transaction.rawSms!.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   const Text('Original SMS Payload', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
                   const SizedBox(height: 4),
@@ -198,7 +285,27 @@ class TransactionItemTile extends ConsumerWidget {
                         },
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    if (transaction.isDebit && transaction.id != null) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.call_split_rounded, size: 18),
+                          label: Text(transaction.isSplit ? 'Edit Split' : 'Split'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF4338CA),
+                            side: const BorderSide(color: Color(0xFFC7D2FE)),
+                            backgroundColor: const Color(0xFFEEF2FF),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            _openSplitSheet(context, category);
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 10),
                     Expanded(
                       child: ElevatedButton.icon(
                         icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -218,6 +325,26 @@ class TransactionItemTile extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (transaction.source == TransactionSource.sms) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.report_gmailerrorred_outlined, size: 18),
+                      label: const Text(
+                        'Not an Expense (Ignore / Mark Spam)',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFB91C1C),
+                        backgroundColor: const Color(0xFFFEF2F2),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () => _confirmMarkAsSpam(context, ref),
+                    ),
+                  ),
+                ],
               ],
             ),
           );
@@ -241,29 +368,34 @@ class TransactionItemTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final categories = ref.watch(categoriesProvider);
-    CategoryModel? category;
-    if (transaction.categoryId != null) {
-      category = categories.firstWhere(
-        (c) => c.id == transaction.categoryId,
-        orElse: () => const CategoryModel(name: 'Other', icon: '📦', color: '#64748B'),
-      );
+    CategoryModel? category = resolvedCategory;
+    if (category == null && transaction.categoryId != null) {
+      final categories = ref.watch(categoriesProvider);
+      for (final c in categories) {
+        if (c.id == transaction.categoryId) {
+          category = c;
+          break;
+        }
+      }
+      category ??= const CategoryModel(name: 'Other', icon: '📦', color: '#64748B');
     }
 
     final catColor = _parseColor(category?.color);
 
-    return InkWell(
-      onTap: () => _showDetailSheet(context, ref, category),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
-          color: Colors.white,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
+          side: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
         ),
-        child: Row(
+        child: InkWell(
+          onTap: () => _showDetailSheet(context, ref, category),
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
           children: [
             // Category Icon Badge
             Container(
@@ -296,10 +428,30 @@ class TransactionItemTile extends ConsumerWidget {
                       color: Color(0xFF0F172A),
                     ),
                   ),
+                  if (transaction.isSplit) ...[
+                    const SizedBox(height: 3),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF2FF),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFFC7D2FE)),
+                      ),
+                      child: Text(
+                        'Your share ₹${_formatCompactAmount(transaction.effectiveAmount)} · Paid ₹${_formatCompactAmount(transaction.amount)}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF4338CA),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 3),
                   Wrap(
                     spacing: 4,
                     runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -325,36 +477,46 @@ class TransactionItemTile extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (transaction.isReimbursable)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: const Color(0xFFDBEAFE)),
-                          ),
-                          child: const Text(
-                            'REIMBURSABLE',
-                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF2563EB)),
-                          ),
-                        ),
-                      if (transaction.isOwedByFriend)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFAF5FF),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: const Color(0xFFF3E8FF)),
-                          ),
-                          child: const Text(
-                            'OWED',
-                            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF9333EA)),
-                          ),
-                        ),
                       Text(
-                        DateFormat('dd MMM').format(transaction.date),
+                        _shortDateFmt.format(transaction.date),
                         style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8), fontWeight: FontWeight.w500),
                       ),
+                      if (transaction.isDebit && transaction.id != null)
+                        Material(
+                          color: transaction.isSplit ? const Color(0xFFEEF2FF) : const Color(0xFFF8FAFC),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            side: BorderSide(
+                              color: transaction.isSplit ? const Color(0xFFC7D2FE) : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () => _openSplitSheet(context, category),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.call_split_rounded,
+                                    size: 11,
+                                    color: transaction.isSplit ? const Color(0xFF4338CA) : const Color(0xFF475569),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    transaction.isSplit ? 'Split ✓' : 'Split',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: transaction.isSplit ? const Color(0xFF4338CA) : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ],
@@ -366,7 +528,7 @@ class TransactionItemTile extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  '${transaction.isDebit ? '-' : '+'}₹${NumberFormat('#,##,###').format(transaction.amount.round())}',
+                  '${transaction.isDebit ? '-' : '+'}₹${_wholeFmt.format(transaction.amount.round())}',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -381,6 +543,8 @@ class TransactionItemTile extends ConsumerWidget {
               ],
             ),
           ],
+            ),
+          ),
         ),
       ),
     );

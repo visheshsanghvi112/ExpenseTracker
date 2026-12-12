@@ -2,7 +2,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:expense_tracker/core/models/udhaari_model.dart';
-import 'package:expense_tracker/core/providers/expense_providers.dart';
 
 void main() {
   group('Khatabook Person Ledger Business Logic Tests', () {
