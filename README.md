@@ -1,7 +1,7 @@
 <div align="center">
 
 # ⚡ SPENDTRACE ⚡
-### *Minimal, Blazing-Fast On-Device Expense Tracker & Khatabook for Android*
+### *Minimal, Blazing-Fast On-Device Financial Intelligence, Expense Splits & Khatabook*
 
 <br/>
 
@@ -28,20 +28,20 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.x%20(Dart%203.9+)-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Platform-Android%20Native-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://developer.android.com)
 [![Tests](https://img.shields.io/badge/Tests-80%2F80%20PASSED-00E676?style=for-the-badge&logo=checkmarx&logoColor=white)](#-running-the-benchmark--test-suite)
-[![APK Size](https://img.shields.io/badge/arm64%20APK-18.4%20MB-7C4DFF?style=for-the-badge&logo=android&logoColor=white)](#-building-lean-release-apks)
+[![APK Size](https://img.shields.io/badge/arm64%20APK-18.4%20MB-7C4DFF?style=for-the-badge&logo=android&logoColor=white)](#-getting-started--building-lean-release-apks)
 [![Privacy](https://img.shields.io/badge/Privacy-100%25%20Offline-00BFA5?style=for-the-badge&logo=shield&logoColor=white)](#-absolute-privacy--security-guarantee)
 
 <br/>
 
-**SpendTrace** is a lean, privacy-first, offline-first personal expense tracker, split-bill manager, and **Khatabook** debt ledger built for Android. Zero cloud calls, zero bloated analytics dependencies (**18.4 MB** `arm64-v8a` release APK), and engineered to stream **10,000–100,000+ SMS** smoothly using background native queries, Dart isolates, and a custom **Pure-Dart Micro-NLP + Generalized Slot Parsing Engine**.
+**SpendTrace** is a minimal, zero-bloat, 100% offline personal expense tracker, shared-bill splitter, and **Khatabook** ledger built for Android. Engineered from the ground up to tame **10,000–100,000+ noisy real-world Indian SMS notifications**, SpendTrace pairs a custom **Pure-Dart Micro-NLP & Semantic Slot Parsing Engine** with paginated Kotlin native inbox streaming and an integer-paise **SQLite v6 (`WAL`)** ledger — keeping the `arm64-v8a` release APK at just **18.4 MB** with **zero cloud calls** and **zero clutter**.
 
 <br/>
 
 ```
-╔════════════════════════════════════════════════════════════════════════════════════════╗
-║  ⚡ STREAMING INBOX: 10k–100k+ SMS  •  🛡️ CLOUD CALLS: 0%  •  📦 arm64 APK: 18.4 MB    ║
-║  👑 CREATOR: Vishesh Sanghvi        •  🧪 TESTS: 80/80 PASSED  •  🗄️ SQLITE v6 (WAL)  ║
-╚════════════════════════════════════════════════════════════════════════════════════════╝
+╔══════════════════════════════════════════════════════════════════════════════════════════╗
+║  ⚡ STREAMING SCALE: 10k–100k+ SMS  •  🛡️ CLOUD CALLS: 0%  •  📦 arm64 APK: 18.4 MB     ║
+║  👑 CREATOR: Vishesh Sanghvi        •  🧪 TESTS: 80/80 PASSED  •  🗄️ SQLITE v6 (WAL)    ║
+╚══════════════════════════════════════════════════════════════════════════════════════════╝
 ```
 
 </div>
@@ -49,9 +49,9 @@
 ---
 
 > [!TIP]
-> ### 📲 Test SpendTrace on Your Android Device!
-> Experience ultra-fast, offline SMS expense tracking, 1-tap expense splits, and Khatabook without ads or telemetry.  
-> Have feedback, edge-case SMS templates, or feature ideas?  
+> ### 📲 Install & Test SpendTrace on Your Android Device!
+> Build and sideload the **18.4 MB `arm64-v8a` release APK** for instant offline SMS expense tracking, 1-tap splits, and Khatabook on your phone.  
+> Spotted a new bank SMS template or want to share feedback?  
 > 💬 **[DM Vishesh Sanghvi directly on LinkedIn](https://www.linkedin.com/in/vishesh-sanghvi/)**
 
 ---
@@ -65,16 +65,23 @@
 ## 📑 Table of Contents
 
 - [👑 Sole Creator Spotlight](#-sole-creator-spotlight)
-- [⚡ Core Capabilities](#-core-capabilities)
-- [🌐 Architecture & Data Flow](#-architecture--data-flow)
+- [⚡ Executive Feature Matrix](#-executive-feature-matrix)
+- [🌐 The 360° Personal & Family Finance Flow](#-the-360-personal--family-finance-flow)
 - [🧠 Deep Dive: Pure-Dart Micro-NLP & Generalized SMS Engine](#-deep-dive-pure-dart-micro-nlp--generalized-sms-engine)
-  - [1. DLT Header & URL Anti-Spam Defense + Log-Odds Scoring](#1-dlt-header--url-anti-spam-defense--log-odds-scoring)
-  - [2. Position-Agnostic Semantic Slot Extraction](#2-position-agnostic-semantic-slot-extraction)
-  - [3. Cross-Channel Deduplication & Broker Filtering](#3-cross-channel-deduplication--broker-filtering)
-  - [4. 1-Tap "Not an Expense / Mark as Spam" Feedback Loop](#4-1-tap-not-an-expense--mark-as-spam-feedback-loop)
-  - [5. Streaming O(batch) Native Bridge & Full Rescan Reconciliation](#5-streaming-obatch-native-bridge--full-rescan-reconciliation)
-- [📖 Khatabook & 1-Tap Expense Splitting](#-khatabook--1-tap-expense-splitting)
-- [🏦 Tested Banks, Wallets & Platforms](#-tested-banks-wallets--platforms)
+  - [Why Rigid Regex, Cloud LLMs & Heavy ML Models Fall Short](#why-rigid-regex-cloud-llms--heavy-ml-models-fall-short)
+  - [The Multi-Stage Parsing & Filtering Pipeline](#the-multi-stage-parsing--filtering-pipeline)
+  - [1. DLT Header, Shortlink & Micro-NLP Log-Odds Gate](#1-dlt-header-shortlink--micro-nlp-log-odds-gate)
+  - [2. Position-Agnostic Semantic Slot Discovery](#2-position-agnostic-semantic-slot-discovery)
+  - [3. Semantic Noise Masking & Counterparty Slicing](#3-semantic-noise-masking--counterparty-slicing)
+  - [4. Grammatical Valence & Dual-SMS Deduplication](#4-grammatical-valence--dual-sms-deduplication)
+  - [5. Promotional Footer Tolerance & 1-Tap Spam Learning Loop](#5-promotional-footer-tolerance--1-tap-spam-learning-loop)
+  - [6. Streaming O(batch) Native Bridge & Safe Full Rescan](#6-streaming-obatch-native-bridge--safe-full-rescan)
+- [✂️ 1-Tap Expense Splitting & Net-Share Spend Accounting](#-1-tap-expense-splitting--net-share-spend-accounting)
+- [📖 Khatabook (Udhaari) & Pinned Brothers Quick-Bar](#-khatabook-udhaari--pinned-brothers-quick-bar)
+- [📊 Lightweight Analytics & Persistent Balance Cards](#-lightweight-analytics--persistent-balance-cards)
+- [📤 In-App SMS Capture & Parser Diagnostics (`.json`)](#-in-app-sms-capture--parser-diagnostics-json)
+- [🏦 Tested Banks, Gateways & Platforms](#-tested-banks-gateways--platforms)
+- [🏗️ Technical Architecture & SQLite v6 Schema](#️-technical-architecture--sqlite-v6-schema)
 - [📂 Project Directory Layout](#-project-directory-layout)
 - [🚀 Getting Started & Building Lean Release APKs](#-getting-started--building-lean-release-apks)
 - [🧪 Running the Benchmark & Test Suite](#-running-the-benchmark--test-suite)
@@ -94,126 +101,250 @@ SpendTrace was conceptualized, architected, and engineered **whole and sole by [
   │                                                                        │
   │  🔗 LinkedIn : https://www.linkedin.com/in/vishesh-sanghvi/            │
   │  🐙 GitHub   : https://github.com/visheshsanghvi112                    │
-  │  💼 Focus    : High-Performance Mobile Systems & Edge Intelligence     │
+  │  💼 Focus    : Lean Mobile Systems, On-Device NLP & Fintech Tooling    │
   └────────────────────────────────────────────────────────────────────────┘
 ```
 
-Every subsystem — from the **Kotlin `ContentResolver` paginated SMS bridge** (`Executors` + `Handler`), to the **Pure-Dart Micro-NLP & Semantic Slot Parser**, the **SQLite v6 integer-paise schema**, the **1-Tap Split & Khatabook Ledger**, and the **on-device JSON inbox capture tool** — was designed to stay minimal, responsive, and dependency-light.
+Every subsystem — from the **Kotlin paginated `ContentResolver` SMS bridge** (`Executors` + `Handler`), to the **Pure-Dart Micro-NLP & Semantic Slot Engine**, the **SQLite `v6` (`WAL` + integer-paise) relational schema**, the **atomic Split ↔ Khatabook ledger sync**, and the **streaming `.json` inbox exporter** — is built cleanly without bloated runtime dependencies.
 
 ---
 
-## ⚡ Core Capabilities
+## ⚡ Executive Feature Matrix
 
 ```
 ┌───────────────────────────────────┬───────────────────────────────────┬───────────────────────────────────┐
-│ 🚀 Streaming O(batch) SMS Sync    │ ✂️ 1-Tap Split -> Net Share       │ 🛡️ Micro-NLP + Spam Learning      │
-│ Streams batches of 1,500 SMS via  │ Split any debit equally or by     │ TRAI DLT (-P) & shortlink checks, │
-│ Android ContentResolver & Dart    │ custom amounts; updates Khatabook │ log-odds scoring, and 1-tap "Not  │
-│ isolates without UI freezes/OOM.  │ & counts only your share in spend.│ an Expense" signature blocking.   │
+│ 🚀 Streaming O(batch) SMS Sync    │ ✂️ 1-Tap Split -> Net Share       │ 🛡️ Pure-Dart Micro-NLP Defense    │
+│ Streams batches of 1,500 SMS via  │ Split any debit equally or by     │ TRAI -P DLT gating, shortlink/URL │
+│ Kotlin ContentResolver & Dart     │ custom paise; Dashboard counts    │ rejection, log-odds scoring, and  │
+│ compute isolates in O(batch) RAM. │ only YOUR share in monthly spend. │ 1-tap "Not an Expense" blocking.  │
 ├───────────────────────────────────┼───────────────────────────────────┼───────────────────────────────────┤
 │ 👥 Pinned Brothers Khatabook      │ 💳 Persistent Account Balances    │ 📤 Capture All SMS Data (.json)   │
-│ Normalized contacts with a top    │ Auto-detects bank/card/wallet     │ Stream entire raw inbox + parser  │
-│ quick-bar, 1-tap Gave/Got entry,  │ balances and instrument types,    │ labels to Downloads (.json) &     │
-│ and atomic ledger settlements.    │ persisted across app restarts.    │ share via native FileProvider.    │
+│ Normalized contacts, top pin bar, │ Tracks latest AvlBal across bank, │ Streams raw inbox + parser tags   │
+│ 2-tap Gave/Got entry, and atomic  │ card & NCMC/wallet accounts even  │ to Downloads/SpendTrace & shares  │
+│ full or partial settlements.      │ across restarts and partial syncs.│ natively via Android FileProvider.│
 └───────────────────────────────────┴───────────────────────────────────┴───────────────────────────────────┘
 ```
 
-- **Minimal UI, Zero Bloat:** Fast tab switching (`IndexedStack` + subtle reveal), `CustomScrollView` + `SliverList.builder` smooth scrolling, clean monthly analytics (debit/credit totals + category breakdown), and zero heavy chart or font asset overhead.
-- **Exact Integer-Paise Math:** All monetary values (`amount_paise`, `my_share_paise`, `available_balance_paise`) and `udhaari` entries are stored in integer paise in SQLite to prevent floating-point drift across splits and settlements.
-- **On-Device Merchant & Review Workflow:** Unfamiliar merchants or borderline unseen SMS templates are flagged with `needs_review = 1` in a quick Home review strip where you can rename/categorize (optionally saving a reusable rule) or dismiss false positives permanently in one tap.
-
 ---
 
-## 🌐 Architecture & Data Flow
+## 🌐 The 360° Personal & Family Finance Flow
+
+Real spending spans bank UPI alerts, merchant receipts, shared household/family bills, and offline cash. SpendTrace unifies them into one coherent offline loop:
 
 ```mermaid
 flowchart TD
-    SMS["Android Telephony.Sms.Inbox"] -->|"Kotlin ContentResolver (1,500/batch)"| Isolate["Dart Background Isolate (_parseSmsBatch)"]
-    Isolate -->|"Ignored Hashes / Senders / Patterns Check"| Parser["SmsParserService (Parser v3)"]
-    Parser -->|"Stage 1: Hard Reject + TRAI -P DLT + URL Penalty"| MicroNLP["Pure-Dart Micro-NLP Log-Odds Classifier"]
-    MicroNLP -->|"Stage 2: Semantic Slots + Deduplication"| SQLite["Sandboxed SQLite v6 (WAL Mode, FK On)"]
+    A["Android SMS Inbox + Manual Cash Entry"] --> B["Batch Native Stream (1,500 SMS/batch)"]
+    B --> C["User Ignored Rules (Hash / Sender / Signature)"]
+    C --> D["Stage 1–1.5: DLT -P Gate + URL Penalty + Micro-NLP"]
+    D --> E["Stage 2–4: Slot Extraction + Flow + Dual-SMS Dedup"]
+    E --> F["Private SQLite v6 (WAL Mode, Integer Paise)"]
 
-    SQLite -->|"Lazy raw_sms + SQL Monthly Aggregation"| UI["Riverpod Providers & Sliver UI"]
-    UI -->|"1-Tap Split Expense"| AtomicTx["Atomic Split Transaction"]
-    AtomicTx --> SQLite
-    UI -->|"Not an Expense / Mark Spam"| IgnoreStore["app_settings: ignored_sms_rules"]
-    IgnoreStore --> Isolate
+    F --> G["Dashboard: Net-Share Spend + Account Balances + Review Strip"]
+    F --> H["Transactions: Sliver Feed + 1-Tap Split Sheet + Not-Expense Action"]
+    F --> I["Khatabook: Pinned Brothers + Atomic Split-Linked Udhaari"]
+    F --> J["Minimal Analytics: Monthly Cashflow + Category Bars"]
 ```
-
-- **UI & Navigation:** Flutter (Dart 3.9+), `IndexedStack`, `CustomScrollView` + `SliverList.builder`
-- **State Management:** `flutter_riverpod` with `appBootstrapProvider` coordinating SQLite hydration before SMS sync
-- **Database:** `sqflite` (`v6` schema with `WAL` journal mode, `PRAGMA foreign_keys = ON`, indexed lookups, lazy `raw_sms` fetching, `is_user_locked` protection during full rescans)
-- **Native Android Bridge (`MainActivity.kt`):** Kotlin `Executors.newSingleThreadExecutor()` + `Handler(Looper.getMainLooper())`, cursor pagination (`afterId`, `batchSize`, `sinceTimestamp`), `MediaStore` / `FileProvider` `.json` export & sharing
-- **Android Build Toolchain:** Gradle `9.5.0`, AGP `9.3.1`, Kotlin `2.4.20`, Java `17`
 
 ---
 
 ## 🧠 Deep Dive: Pure-Dart Micro-NLP & Generalized SMS Engine
 
-### 1. DLT Header & URL Anti-Spam Defense + Log-Odds Scoring
-Indian SMS alerts vary daily across 200+ senders. `SmsParserService` (`currentParserVersion = 3`) combines deterministic structural rules with a lightweight **Pure-Dart Micro-NLP Intent Classifier** (`_evaluateIntentConfidence` & `_microNlpScore`, zero external ML packages):
-- **TRAI DLT `-P` Gating:** Promotional headers (`XX-XXXXXX-P`) are rejected automatically unless unambiguous bank ledger proof exists alongside zero promo triggers.
-- **Shortlink & CTA Filtering:** Messages with URLs/shorteners (`bit.ly`, `wa.me`, `1kx.in`, `pu1.in`, `rzp.io`, `ct3.io`, etc.) are rejected when they lack completed bank account/reference confirmation.
-- **Pure-Dart Log-Odds Scoring:** Evaluates weighted unigram & bigram signals (`debited`, `credited`, `avlbal`, `vpa`, `utr`, `rrn`, `a/c` vs `otp`, `claim`, `withdraw`, `loan`, `voucher`, `spare time`, `click here`) and separates high-confidence bank alerts from **borderline unseen templates** (automatically tagged `needsReview = true`).
-- **Pre-Rejection Filters:** Drops OTPs, failed/declined transactions, CIBIL/KYC notices, upcoming auto-debit reminders, statement dues, initiated/pending refunds, broker fund-balance notices, and personal mobile numbers (`+91...`).
+### Why Rigid Regex, Cloud LLMs & Heavy ML Models Fall Short
+
+Indian banking and fintech SMS vary across **200+ banks, NBFCs, cards, and UPI handles**, and spammers constantly invent new fake salary, loan, and phishing messages. SpendTrace solves both problems **on-device with zero ML framework overhead**:
+
+| Feature Comparison | Rigid Regex Templates | Cloud LLM APIs | Heavy On-Device TFLite/BERT | SpendTrace Micro-NLP + Slot Engine |
+| :--- | :--- | :--- | :--- | :--- |
+| **Handles Reworded Daily SMS** | ❌ Breaks easily | ⚠️ Variable | ✅ Good | **✅ Position-Agnostic Slots + Borderline Review** |
+| **Catches Unseen URL / `-P` Spam** | ❌ Misses new spam | ⚠️ Slow | ⚠️ Retrain needed | **✅ DLT Header Gate + URL Check + Log-Odds + 1-Tap Learn** |
+| **APK Size Impact** | ⚡ Tiny | ⚡ Tiny | ❌ +25 MB to +90 MB | **📦 Zero Extra Dependencies (`18.4 MB` arm64 APK)** |
+| **Latency per SMS** | ⚡ < 2 ms | ⏳ 1.5s – 3s | ⚠️ 20–80 ms | **⚡ Microseconds / SMS inside Background Isolate** |
+| **Privacy & Offline Support** | ✅ Offline | ❌ Sends SMS to cloud | ✅ Offline | **🛡️ 100% On-Device, Zero Network Calls** |
 
 ---
 
-### 2. Position-Agnostic Semantic Slot Extraction
-Entities are extracted independently of sentence order:
-- **Amount & Currency:** `Rs.`, `INR`, `₹`, `USD`/`EUR`/`GBP`, `loaded with ...`, `debited by ...`, `credited with ...`
-- **Account / Card Last-4:** `A/c XX1234`, `A/C *1234`, `A/c ...7059`, `Card XX5678`, `ending 4321`
-- **Available Balance:** `AvlBal`, `Avlbl Amt`, `Total Bal`, `Net Bal`, `Closing Bal` (updating persistent account balance cards even from informational alerts)
-- **Trace IDs & Deduplication Keys:** Extracts `UTR`, `RRN`, `UPI Ref`, `Txn ID` into a normalized SHA-256 `sms_hash` (falling back cleanly to paise + type + account + timestamp buckets)
-- **Merchant / Counterparty Slicing:** Masks noise and security disclaimers (`"Not you? Call 1800..."`), then slices directional connectives (`at`, `to`, `towards`, `from`, `by`, `UPI/.../<MERCHANT>`) and checks user custom rules first.
+### The Multi-Stage Parsing & Filtering Pipeline
+
+```
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                            RAW UNSTRUCTURED SMS                               │
+│  Sender: JX-BOBSMS-S                                                          │
+│  "Rs.404.00 Dr. from A/C XXXXXX7059 and Cr. to swiggyinstamartecom@axb.       │
+│   Ref:627633571984. AvlBal:Rs195414.00(2026:10:03 05:12:03). Call 18005700"   │
+└───────────────────────────────────────┬───────────────────────────────────────┘
+                                        │
+                                        ▼
+ 0. IGNORE RULES PRE-CHECK (Hash / Normalized DLT Sender / Blocked Signature)
+ ───────────────────────────────────────────────────────────────────────────────
+  • Checked before candidate insertion; stops previously dismissed spam instantly.
+                                        │
+                                        ▼
+ 1. STAGE 1–1.5: INTENT & MICRO-NLP CONFIDENCE CLASSIFIER
+ ───────────────────────────────────────────────────────────────────────────────
+  • Hard Rejects: OTPs, failed/declined, mandates, dues, CIBIL, initiated refunds
+  • TRAI DLT Gate: `-P` (Promotional) blocked unless unmistakable bank proof
+  • URL Check: Shortlinks/URLs rejected without completed account/ref anchors
+  • Micro-NLP Log-Odds: Weighted banking vs promo/scam tokens & bigrams
+  • Borderline Detection: Unseen valid wallet phrasing -> `needsReview = true`
+                                        │
+                                        ▼
+ 2. INDEPENDENT SEMANTIC SLOTS & NOISE MASKING
+ ───────────────────────────────────────────────────────────────────────────────
+  • Amount:    Rs.404.00 (40400 paise)   • Account: 7059
+  • Balance:   Rs195414.00               • Ref/RRN: 627633571984 -> SHA-256 hash
+  • Noise Stripped: "Call 18005700", "Not you?", masked account/balance spans
+                                        │
+                                        ▼
+ 3. VALENCE FLOW & COUNTERPARTY RESOLUTION
+ ───────────────────────────────────────────────────────────────────────────────
+  • Account 7059 debited (`Dr. from`) + VPA credited (`Cr. to`) -> DEBIT
+  • Merchant Resolved: "Swiggy" -> Category: Food & Dining
+```
 
 ---
 
-### 3. Cross-Channel Deduplication & Broker Filtering
-When a purchase triggers both a **Bank Debit** and a **Merchant Confirmation** (e.g., Swiggy, PayU, Easebuzz) or a **Metro/Wallet Top-up**, `SmsService` cross-matches exact paise within time windows (`±120s`–`300s`) so only one clean ledger entry is recorded. Broker payout notices (`ANGONE`) are similarly deduplicated within a `±24h` window against actual bank credits.
+### 1. DLT Header, Shortlink & Micro-NLP Log-Odds Gate
+In `SmsParserService` (`currentParserVersion = 3`), `_evaluateIntentConfidence` protects your ledger against constantly shifting daily SMS spam:
+- **TRAI DLT Suffix Awareness:** Messages from `-P` Promotional headers are blocked unless verified bank ledger anchors exist alongside zero promo cues.
+- **URL & Shortlink Penalty:** Messages containing clickable links (`https://`, `bit.ly`, `wa.me`, `1kx.in`, `pu1.in`, `rzp.io`, `ct3.io`, etc.) without completed bank account/RRN proof are rejected automatically.
+- **Pure-Dart Micro-NLP Log-Odds (`_microNlpScore`):** Computes deterministic unigram and bigram evidence weights across transaction markers (`debited`, `credited`, `avlbal`, `vpa`, `utr`, `rrn`, `a/c`, `available balance`) versus scam/promo/OTP/loan language (`otp`, `claim`, `withdraw`, `loan`, `voucher`, `spare time`, `click here`, `order now`).
+- **Smart Borderline Escalation:** When a never-seen wallet or merchant SMS legitimately looks like a real spend without standard bank anchors, SpendTrace keeps it **but sets `needsReview = true`** so you confirm or dismiss it cleanly from the Home review strip.
 
 ---
 
-### 4. 1-Tap "Not an Expense / Mark as Spam" Feedback Loop
-If a brand-new spam template ever slips through:
-1. Open the transaction tile or the Home **Review Sheet** and tap **Not an Expense (Ignore / Mark Spam)** (or **Not Expense**).
-2. If a safe non-bank signature (such as a shortlink host or footer brand tag, while protecting bank/merchant keywords like `bob`, `hdfc`, `sbi`, `icici`, `axis`, `swiggy`, `zomato`, `upi`, etc.) is detected, choose:
-   - **This SMS only** — deletes this row and saves its `sms_hash` in SQLite `app_settings` (`ignored_sms_rules`).
-   - **Block similar** — also blocks that recurring signature, immediately purges unlocked/unsplit matching sibling SMS rows in SQLite, and skips future matches in `_parseSmsBatch`.
-3. Inspect counts/blocked signatures or reset anytime in **Settings → Ignored Spam Rules**.
+### 2. Position-Agnostic Semantic Slot Discovery
+Slots are extracted wherever they appear in the SMS:
+- **Amounts & Currencies:** `Rs.`, `INR`, `₹`, `USD`, `EUR`, `GBP`, `loaded with ...`, `debited by ...`, `credited with ...`
+- **Account / Card Last-4:** `A/c XX1234`, `A/C *1234`, `A/c ...7059`, `Card XX5678`, `ending 4321`, `Card 4359`
+- **Available Balance:** `AvlBal`, `Avlbl Amt`, `Total Bal`, `Net Bal`, `Closing Bal`, `Avail Bal` (extracted even on informational alerts so account cards stay accurate)
+- **Reference / Trace IDs & Cryptographic Hash:** `UPI Ref`, `UTR`, `RRN`, `Txn ID`, `Auth Code` normalized into a deterministic SHA-256 `sms_hash` (with integer-paise + type + account + timestamp bucket fallback when RRN is absent)
+- **Dates & Times:** `dd-MM-yyyy`, `dd/MM/yyyy`, `ddMMMyy`, `MMM dd yyyy hh:mmAM/PM`, `yyyy:MM:dd`
 
 ---
 
-### 5. Streaming O(batch) Native Bridge & Full Rescan Reconciliation
-- **Memory-Bounded Ingestion:** `MainActivity.kt` streams SMS in batches of `1,500` by `_id`, normalizing and parsing each batch in a background Dart `compute` isolate before discarding raw SMS bodies not kept for transactions.
-- **Lazy `raw_sms` Loading:** List views load lightweight metadata columns (`_lightColumns`); `raw_sms` is queried lazily only when opening an individual transaction's detail sheet.
-- **Safe Full Rescan (`reconcileFullSmsRescan`):** Running **Settings → Full SMS Rescan** re-evaluates all inbox SMS under the latest parser, updates unlocked auto-parsed rows, prunes unlocked spam rows that the new parser now rejects, and strictly preserves manual transactions, split-linked transactions, and `is_user_locked` user edits.
+### 3. Semantic Noise Masking & Counterparty Slicing
+Known semantic spans and bank boilerplate (*"Not you? Call 1800..."*, *"Do not share OTP..."*, card masks, RRN strings) are masked before slicing relational connectives:
+- `at <MERCHANT>` → *at ZARA MUMBAI*, *at CHAI POINT*
+- `to <VPA / MERCHANT>` → *to upiswiggy@icici*, *to ccbillpay@ptybl*
+- `from <SENDER>` / `by <SENDER>` → *by SECURITIES AND*, *from Google Pay*
+- `UPI/.../<MERCHANT>` / `Info: UPI/P2M/...` → resolves clean merchant names and checks `merchant_rules` first for user-defined overrides.
 
 ---
 
-## 📖 Khatabook & 1-Tap Expense Splitting
-
-- **Contacts & Pinned Brothers Quick-Bar:** Contacts live in a normalized `contacts` table (`COLLATE NOCASE UNIQUE`). Pin frequent people/family members to appear in a horizontal quick-bar at the top of Khatabook with live net balances.
-- **1-Tap "Split This Expense":** Tap **Split** on any debit transaction to open the split sheet:
-  - Toggle **Me** on/off, select one or more contacts (or `+ Add person` inline).
-  - **Equal split by default** with deterministic remainder-paise distribution so shares always sum cleanly to `amount_paise`.
-  - **1-Tap toggle to Custom amounts** per person with live validation (`splits <= total`).
-- **Atomic Personal Share Sync:** Saving a split atomically sets `transactions.my_share_paise`, locks the transaction against rescan overwrite, and writes linked `udhaari` rows (`source_transaction_id`). Dashboard **Total Spent** and **Category Totals** count `COALESCE(my_share_paise, amount_paise)` (your net share), while the transaction tile keeps the full cash outflow visible for bank reconciliation. Editing or deleting linked `udhaari` rows automatically recalculates the parent transaction's `my_share_paise`.
+### 4. Grammatical Valence & Dual-SMS Deduplication
+- **Valence Resolution (`extractType`):** Handles compound Indian bank alerts like *"Rs.2000.00 Dr. from A/C XXXXXX7059 and Cr. to 9076421921@fam"* — recognizing that your account was debited (`Dr. from`) even though `Cr. to` appears later in the sentence.
+- **Cross-Channel Dual-SMS Deduplication (`SmsService`):**
+  - Matches **merchant confirmations** (Swiggy, PayU, Easebuzz) against bank debits within a **±300s** window (`±1 paise` tolerance) so orders aren't double-counted.
+  - Matches **wallet/card top-ups** (Mumbai Metro-3 `loaded with`, RWallet `UTS`) against bank debits within a **±120s** window.
+  - Matches **broker payout notices** (`ANGONE`) against actual bank credits within a **±24h** window.
 
 ---
 
-## 🏦 Tested Banks, Wallets & Platforms
+### 5. Promotional Footer Tolerance & 1-Tap Spam Learning Loop
+- **Promo Footer Tolerance:** Real bank alerts with trailing promo offers (*"Get 10% cashback..."*) are preserved whenever strong account/RRN + completed verb proof is present.
+- **1-Tap "Not an Expense / Mark as Spam" Loop:**
+  - From any SMS transaction detail sheet ([`transaction_item_tile.dart`](lib/widgets/transaction_item_tile.dart)) or the Home **Review Sheet** ([`transaction_review_sheet.dart`](lib/features/transactions/transaction_review_sheet.dart)), tap **Not an Expense**.
+  - Choose **"This SMS only"** (permanently blocks its `sms_hash`) or **"Block similar"** whenever a safe non-bank domain or footer signature is detected (`bit.ly`, etc., with major bank/fintech/UPI keywords automatically protected).
+  - Blocking a signature immediately purges matching unlocked/unsplit SMS siblings in SQLite while keeping manual, split, and `is_user_locked` rows safe. Rules can be inspected or cleared under **Settings → Ignored Spam Rules**.
 
-Validated across unit and multi-bank benchmark suites ([test/broad_sms_benchmark_test.dart](test/broad_sms_benchmark_test.dart), [test/sms_parser_service_test.dart](test/sms_parser_service_test.dart)):
+---
+
+### 6. Streaming O(batch) Native Bridge & Safe Full Rescan
+- **Batch Streaming:** `MainActivity.kt` queries `Telephony.Sms.Inbox` in pages of **1,500** sorted by `_id` on a single background executor thread; `SmsService` sends each batch into Dart's `compute(_parseSmsBatch, ...)` isolate and discards raw non-financial strings immediately (`O(batch)` peak memory for 10k–100k+ messages).
+- **Safe Full Rescan (`reconcileFullSmsRescan`):** Re-parses your inbox under the newest parser rules, updates unlocked SMS rows, inserts newly caught transactions, deletes unlocked legacy false positives, and strictly respects `is_user_locked` edits, manual entries, and split-linked transactions.
+
+---
+
+## ✂️ 1-Tap Expense Splitting & Net-Share Spend Accounting
+
+When you pay **₹1,200** for a 3-way dinner with your brothers, counting all ₹1,200 as your monthly expense distorts your personal budget. SpendTrace handles both **your budget truth** and **bank statement matching**:
+
+1. Tap **Split** on any debit transaction in the feed or detail sheet ([`split_expense_sheet.dart`](lib/features/transactions/split_expense_sheet.dart)).
+2. Pick pinned or saved contacts (or `+ Add person` inline) and choose **Equal** (with deterministic remainder-paise rounding) or toggle **Custom** amounts per person (`splits <= total` validated live).
+3. Saving executes a single atomic SQLite transaction:
+   - Updates `transactions.my_share_paise` (and locks the row against rescan overwrite).
+   - Inserts or replaces linked `udhaari` entries (`source_transaction_id = tx.id`, `type = 'given'`).
+4. **Dashboard `Total Spent` & Category Totals** compute `COALESCE(my_share_paise, amount_paise)` in SQL (**₹400**), while the transaction tile displays a crisp badge (`Your share ₹400 · Paid ₹1,200`) so it still reconciles with your bank SMS.
+5. Editing or deleting a linked Khatabook entry automatically recalculates `transactions.my_share_paise`, and editing a split transaction's total warns you if the new amount falls below existing splits.
+
+---
+
+## 📖 Khatabook (Udhaari) & Pinned Brothers Quick-Bar
+
+```
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  🟢 YOU WILL GET: ₹14,500          🔴 YOU WILL GIVE: ₹3,200         │
+  │  ⚖️ NET RECOVERABLE: +₹11,300                                       │
+  └─────────────────────────────────────────────────────────────────────┘
+```
+
+- **Normalized Contacts (`contacts` table):** Case-insensitive unique contact merging with pin support (`is_pinned`).
+- **Pinned Brothers Quick-Bar:** Horizontal top strip in Khatabook displaying pinned contacts and their live balance badge—tap a brother to jump straight to their ledger or log Gave/Got in 2 taps.
+- **Full & Partial Settlements:** Clean person-wise running ledger ([`person_ledger_screen.dart`](lib/features/udhaari/person_ledger_screen.dart)) with 1-tap full settle or partial repayment logging.
+
+---
+
+## 📊 Lightweight Analytics & Persistent Balance Cards
+
+Instead of heavy charting packages or bloated typography bundles, SpendTrace keeps analytics fast, readable, and tiny:
+- **Persistent Multi-Account Balances (`app_settings`):** Detected available balances (`bank`, `card`, `wallet`) are saved in SQLite so they survive app restarts and incremental SMS syncs even when newer SMS omit `AvlBal`.
+- **SQL-Aggregated Monthly Overview:** Monthly debit (net share), credit, budget burn progress, and per-category spend breakdown computed directly in SQLite (`getMonthlySummarySql`).
+- **Home Review Strip:** Surfaces uncategorized merchants and borderline unseen SMS templates cleanly for 1-tap rule learning or spam dismissal.
+
+---
+
+## 📤 In-App SMS Capture & Parser Diagnostics (`.json`)
+
+Inside **Settings → Capture All SMS Data** ([`settings_screen.dart`](lib/features/settings/settings_screen.dart)):
+- Streams every message on your phone directly into a formatted JSON dump (including sender, timestamp, body, and SpendTrace's exact parse output) saved under `Downloads/SpendTrace` via `MediaStore` / app storage.
+- Lets you inspect summary counts (`Total`, `Parsed Tx`, `Review`), preview recent parsed hits, or send the file cleanly via Android's native `FileProvider` share sheet when tuning new bank/spam templates offline.
+
+---
+
+## 🏦 Tested Banks, Gateways & Platforms
+
+Validated across our test suites ([test/broad_sms_benchmark_test.dart](test/broad_sms_benchmark_test.dart), [test/sms_parser_service_test.dart](test/sms_parser_service_test.dart), [test/phase1_migration_and_split_test.dart](test/phase1_migration_and_split_test.dart)):
 
 | Category | Supported & Tested Entities |
 | :--- | :--- |
-| **Major Banks** | HDFC Bank, State Bank of India (SBI), ICICI Bank, Axis Bank, Kotak Mahindra Bank, Bank of Baroda (BOB / `BOBTXN`), Punjab National Bank (PNB), Union Bank, Canara Bank, IDFC FIRST Bank, IndusInd Bank, Federal Bank, Yes Bank, RBL Bank |
-| **Payment Apps & Gateways** | Google Pay, PhonePe, Paytm, CRED UPI, BHIM, Amazon Pay, PayU, Easebuzz |
-| **Cards, Transit & Metro** | SBI Card, HDFC Card, ICICI Card, Axis Card, OneCard, Mumbai Metro-3 Card (SBI NCMC), IRCTC / RWallet (UTS) |
+| **Major Banks** | HDFC Bank, State Bank of India (SBI), ICICI Bank, Axis Bank, Kotak Mahindra Bank, Bank of Baroda (`BOBSMS`, `BOBTXN`), Punjab National Bank (PNB), Union Bank, Canara Bank, IDFC FIRST Bank, IndusInd Bank, Federal Bank, Yes Bank, RBL Bank |
+| **UPI & Payment Gateways** | Google Pay, PhonePe, Paytm, CRED UPI, BHIM, Amazon Pay, PayU, Easebuzz |
+| **Cards, Transit & Metro** | SBI Card, HDFC Card, ICICI Card, Axis Card, OneCard, Mumbai Metro-3 Card (SBI NCMC), Indian Railway (`UTS` RWallet) |
 | **Quick Commerce & Food** | Blinkit, Zepto, Swiggy, Zomato, BigBasket, McDonald's (Hardcastle), Domino's, Chai Point |
 | **Travel & Stays** | Uber, Ola Cabs, Rapido, MakeMyTrip, Airbnb |
 | **E-Commerce & Finance** | Amazon, Flipkart, Myntra, AJIO, Nykaa, Zara, Reliance Retail, Mutual Fund SIPs, EPFO |
+
+---
+
+## 🏗️ Technical Architecture & SQLite v6 Schema
+
+```
+   ┌──────────────────────────────────────────────────────────────┐
+   │                   Flutter UI & Sliver Shell                  │
+   │  Dashboard · Transactions · Khatabook · Analytics · Settings │
+   └──────────────────────────────┬───────────────────────────────┘
+                                  │
+                                  ▼
+   ┌──────────────────────────────────────────────────────────────┐
+   │             State Layer: Riverpod + Bootstrapper             │
+   │   appBootstrapProvider · visibleTransactions · ignoredSms    │
+   └──────────────────────────────┬───────────────────────────────┘
+                                  │
+            ┌─────────────────────┴─────────────────────┐
+            ▼                                           ▼
+   ┌─────────────────────────────────┐     ┌─────────────────────────────┐
+   │ Core Parsing & Sync Services    │     │ SQLite v6 (WAL + FK = ON)   │
+   │ • SmsParserService (v3 + uNLP)  │     │ • transactions (paise,hash) │
+   │ • SmsService (Compute Isolates) │     │ • contacts (pinned,unique)  │
+   │                                 │     │ • udhaari (source_tx FK)    │
+   │ Android Bridge (MainActivity.kt)│     │ • categories / merchant_    │
+   │ • ContentResolver Paginated     │     │   rules / app_settings      │
+   │ • MediaStore + FileProvider     │     └─────────────────────────────┘
+   └─────────────────────────────────┘
+```
+
+- **Database Schema (`_dbVersion = 6`):** Automatic zero-data-loss migrations (`v4 → v5` paise conversion + normalized `contacts` backfill + foreign key check, `v5 → v6` `WAL` + `parser_version` + `is_user_locked`), lazy `raw_sms` column reads, and integer-paise persistence throughout.
+- **Android Build Stack:** Gradle `9.5.0`, AGP `9.3.1`, Kotlin `2.4.20`, Java `17`, zero Coroutines/TFLite/chart library bloat.
 
 ---
 
@@ -223,41 +354,50 @@ Validated across unit and multi-bank benchmark suites ([test/broad_sms_benchmark
 ExpenseTracker/
 ├── android/
 │   ├── app/
-│   │   ├── build.gradle.kts             # JVM 17 target, minSdk/targetSdk config
+│   │   ├── build.gradle.kts                     # JVM 17 config, SDK targets
 │   │   └── src/main/
-│   │       ├── AndroidManifest.xml      # READ_SMS & FileProvider declarations
-│   │       ├── kotlin/.../MainActivity.kt # Streaming ContentResolver + JSON export/share
-│   │       └── res/xml/file_paths.xml   # FileProvider paths for Downloads/cache sharing
+│   │       ├── AndroidManifest.xml              # READ_SMS & FileProvider declarations
+│   │       ├── kotlin/.../MainActivity.kt       # Executors ContentResolver + JSON export/share
+│   │       └── res/xml/file_paths.xml           # FileProvider paths
 │   ├── gradle.properties
 │   ├── gradle/wrapper/gradle-wrapper.properties # Gradle 9.5.0
-│   └── settings.gradle.kts              # AGP 9.3.1, Kotlin 2.4.20
-├── docs/images/                         # README showcase banners
+│   └── settings.gradle.kts                      # AGP 9.3.1 & Kotlin 2.4.20
+├── docs/images/                                 # README banner & showcase artwork
 ├── lib/
-│   ├── app.dart                         # IndexedStack shell, bottom navigation, onboarding gate
-│   ├── main.dart                        # Entry point
+│   ├── app.dart                                 # IndexedStack shell, bottom nav, onboarding gate
+│   ├── main.dart                                # App entry point
 │   ├── core/
-│   │   ├── db/                          # DatabaseHelper (v6), TransactionDao, ContactDao,
-│   │   │                                # UdhaariDao, CategoryDao, MerchantRuleDao
-│   │   ├── models/                      # TransactionModel, ContactModel, UdhaariModel,
-│   │   │                                # CategoryModel, MerchantRuleModel
-│   │   ├── providers/                   # Riverpod state & SQL-backed summary/ignore providers
-│   │   └── services/                    # SmsParserService (v3 + Micro-NLP), SmsService
+│   │   ├── db/
+│   │   │   ├── database_helper.dart             # SQLite v6 schema, WAL mode, safe migrations
+│   │   │   ├── transaction_dao.dart             # Lazy raw_sms, SQL monthly summary, full-rescan reconcile
+│   │   │   ├── udhaari_dao.dart                 # Atomic Khatabook CRUD + parent share sync
+│   │   │   ├── contact_dao.dart                 # Contact CRUD & pin toggles
+│   │   │   ├── category_dao.dart
+│   │   │   └── merchant_rule_dao.dart
+│   │   ├── models/                              # TransactionModel, UdhaariModel, ContactModel,
+│   │   │                                        # CategoryModel, MerchantRuleModel
+│   │   ├── providers/
+│   │   │   └── expense_providers.dart           # appBootstrapProvider, syncSms, ignoredSmsProvider, splits
+│   │   └── services/
+│   │       ├── sms_parser_service.dart          # Parser v3: Micro-NLP + slot slicing + valence
+│   │       └── sms_service.dart                 # Paginated inbox reader, isolate batches, JSON dump
 │   ├── features/
-│   │   ├── analytics/                   # Monthly spend totals & category breakdown
-│   │   ├── categories/                  # Category keyword management
-│   │   ├── dashboard/                   # Home balances, budget progress, review strip, recent tx
-│   │   ├── manual_entry/                # Add/Edit transaction bottom sheet (split safeguards)
-│   │   ├── onboarding/                  # READ_SMS & Manual mode onboarding
-│   │   ├── settings/                    # Capture All SMS (.json), Ignored Spam Rules, Rescan, Start Date
-│   │   ├── transactions/                # Transaction feed/filters, SplitExpenseSheet, TransactionReviewSheet
-│   │   └── udhaari/                     # Khatabook contacts, Pinned Brothers bar, PersonLedgerScreen
-│   └── widgets/                         # TransactionItemTile & detail/spam/split sheets
+│   │   ├── analytics/                           # Monthly summary & category progress bars
+│   │   ├── categories/                          # Category keyword editor
+│   │   ├── dashboard/                           # Sliver dashboard, balances, review strip
+│   │   ├── manual_entry/                        # Manual add/edit modal with split validation
+│   │   ├── onboarding/                          # READ_SMS & manual mode setup
+│   │   ├── settings/                            # JSON SMS capture, Ignored Spam Rules, Rescan, Start Date
+│   │   ├── transactions/                        # Transactions feed, SplitExpenseSheet, TransactionReviewSheet
+│   │   └── udhaari/                             # Khatabook home, Pinned Brothers bar, PersonLedgerScreen
+│   └── widgets/
+│       └── transaction_item_tile.dart           # Transaction tile, detail sheet, split & spam actions
 └── test/
-    ├── sms_parser_service_test.dart     # Core SMS slot parsing & noise/spam unit tests
-    ├── broad_sms_benchmark_test.dart    # Multi-bank & fintech format benchmarks
-    ├── person_ledger_test.dart          # Khatabook settlement calculations
-    ├── phase1_migration_and_split_test.dart # v4->v5 migration, split math, v6 rescan, Micro-NLP, spam ignore
-    └── widget_test.dart                 # UI smoke tests, nav stability, 15k SMS stream & JSON dump tests
+    ├── sms_parser_service_test.dart             # Core SMS slot parsing & anti-spam unit tests
+    ├── broad_sms_benchmark_test.dart            # Multi-bank & fintech SMS format benchmarks
+    ├── person_ledger_test.dart                  # Khatabook balance & settlement math
+    ├── phase1_migration_and_split_test.dart     # v4->v5 migration, splits, v6 rescan, Micro-NLP & spam loop
+    └── widget_test.dart                         # UI navigation stability, 15k SMS scale & JSON export tests
 ```
 
 ---
@@ -265,10 +405,10 @@ ExpenseTracker/
 ## 🚀 Getting Started & Building Lean Release APKs
 
 ### Prerequisites
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `^3.9.2` in `pubspec.yaml`)
-- Java 17 & Android SDK / Command-line Tools (no emulator required if installing on a physical Android phone)
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `^3.9.2`)
+- Java 17 & Android SDK / Command-line Tools (no emulator needed if testing on a physical Android device)
 
-### Local Run & Analysis
+### Clone, Analyze & Run
 ```bash
 git clone https://github.com/visheshsanghvi112/ExpenseTracker.git
 cd ExpenseTracker
@@ -278,12 +418,12 @@ flutter run
 ```
 
 ### Building Lean Release APKs
-Build the universal APK first, then split by ABI (keeps `arm64-v8a` at **18.4 MB**):
+Run the universal release build before `--split-per-abi`:
 ```bash
 flutter build apk --release
 flutter build apk --release --split-per-abi
 ```
-Generated outputs under `build/app/outputs/flutter-apk/`:
+Generated APKs in `build/app/outputs/flutter-apk/`:
 - `app-arm64-v8a-release.apk` (**18.4 MB** — recommended for modern Android devices)
 - `app-armeabi-v7a-release.apk` (**16.2 MB**)
 - `app-x86_64-release.apk` (**19.7 MB**)
@@ -293,13 +433,13 @@ Generated outputs under `build/app/outputs/flutter-apk/`:
 
 ## 🧪 Running the Benchmark & Test Suite
 
-SpendTrace has **80 automated unit, database, parser, and widget tests** across 5 test suites:
+SpendTrace passes **80 automated tests** across 5 suites covering parser slots, DLT/URL spam rejection, `v4 → v5` dirty-data SQLite migration, `v6` full-rescan reconciliation, split math & Khatabook sync, UI tab responsiveness, and `15,000`-SMS scale streaming:
 
 ```bash
 # Run all 80 tests
 flutter test
 
-# Run specific suites
+# Or run individual suites
 flutter test test/sms_parser_service_test.dart
 flutter test test/broad_sms_benchmark_test.dart
 flutter test test/phase1_migration_and_split_test.dart
@@ -311,25 +451,26 @@ flutter test test/widget_test.dart
 
 ## 🔒 Absolute Privacy & Security Guarantee
 
-1. **Zero Cloud Calls & Zero Telemetry:** Everything runs locally on your Android device — SMS parsing, balance detection, categorization, splitting, and Khatabook ledgers never contact an external server.
-2. **Private Local Storage:** Data stays inside your app's sandboxed SQLite database (`WAL` mode, foreign keys enforced).
-3. **Strict OTP & Promo Filtering:** Login OTPs, promotional DLT (`-P`) messages, and phishing shortlinks are rejected on-device before persistence.
-4. **Explicit User-Controlled Exports:** **Settings → Capture All SMS Data** writes an unmasked `.json` dump locally to `Downloads/SpendTrace` strictly when you tap **Capture**, for personal debugging only (`spendtrace_sms_dump*.json` is gitignored so exports are never pushed to GitHub).
+1. **Zero Network Calls & Zero Telemetry:** No SMS body, transaction amount, balance, or contact ever leaves your device.
+2. **Private Sandboxed Storage:** All records live strictly inside your app's local SQLite (`WAL`) database on Android.
+3. **Strict OTP, Promo & Link Rejection:** Login OTPs, promotional DLT (`-P`) messages, CIBIL/KYC notices, and phishing links are filtered out before hitting your ledger.
+4. **Explicit User-Controlled Diagnostics:** **Settings → Capture All SMS Data** exports a local `.json` snapshot to `Downloads/SpendTrace` only when you trigger it (`spendtrace_sms_dump*.json` is gitignored).
 
 ---
 
 ## 🤝 Connect with the Architect
 
-SpendTrace is built and maintained by **Vishesh Sanghvi**.
+SpendTrace is actively maintained by **Vishesh Sanghvi**.
 
 - 💬 **LinkedIn:** [Vishesh Sanghvi](https://www.linkedin.com/in/vishesh-sanghvi/)
 - 🐙 **GitHub:** [@visheshsanghvi112](https://github.com/visheshsanghvi112)
-- 🐞 **Issues & SMS Formats:** Open a GitHub issue with masked account numbers if you spot an unseen bank/fintech template.
+- 🐞 **Report New SMS Formats:** Open a GitHub issue with the SMS layout (with account digits masked).
+- ⭐ **Enjoying the project?** Give the repository a star on GitHub!
 
 ---
 
 <div align="center">
 
-**SPENDTRACE** • Architected & Built by **Vishesh Sanghvi**
+**SPENDTRACE** • Architected & Built with ❤️ by **Vishesh Sanghvi**
 
 </div>
